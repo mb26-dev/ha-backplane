@@ -124,3 +124,21 @@ def test_lldp_suggestable_skips_home_routers_and_repeaters():
     assert not mibs.lldp_suggestable(station)
     assert not mibs.lldp_suggestable(None)
     assert mibs.lldp_is_switch(repeater)
+
+
+def test_parse_port_lines_from_router_script():
+    lines = [
+        "port|switch0:4|SFP+|sfp|0|0||",
+        "port|eth2|WAN/LAN1|copper|1|1000|123|456",
+        "port|switch0:0|WAN/LAN2|copper|1|2500|1000|2000",
+        "garbage line",
+        "port||missing|copper|1|1|1|1",
+    ]
+    ports = mibs.parse_port_lines(lines)
+    assert [p["silk"] for p in ports] == ["SFP+", "WAN/LAN1", "WAN/LAN2"]
+    assert ports[0]["sfp"] is True and ports[0]["link"] is False and ports[0]["rx"] is None
+    assert ports[2] == {"ref": "switch0:0", "silk": "WAN/LAN2", "sfp": False, "link": True, "speed": 2500, "rx": 1000, "tx": 2000}
+
+
+def test_extend_oid_encodes_name():
+    assert mibs.extend_oid((1, 2), "ab") == (1, 2, 2, 97, 98)

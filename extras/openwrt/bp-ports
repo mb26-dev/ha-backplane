@@ -1,0 +1,53 @@
+#!/bin/sh
+# Backplane: physical port list for GL.iNet routers (snmpd extend "bp-ports")
+# port|<ifname or switchN:P>|<silk>|<copper|sfp>|<link 1/0>|<speed Mbit>|<rx bytes>|<tx bytes>
+F=/usr/share/gl-eth-ports.json
+M=$(cat /proc/gl-hw-info/model 2>/dev/null)
+[ -f "$F" ] && [ -n "$M" ] || exit 0
+
+get() { jsonfilter -i "$F" -e "@.$M.$1" 2>/dev/null; }
+
+speed_of() {
+	# "port:4 link:up speed:10gbase full-duplex" / "speed:2500baseT"
+	echo "$1" | sed -n 's/.*speed:\([0-9][0-9]*\)\([a-zA-Z]*\).*/\1 \2/p' | awk '{ v = $1; if (tolower(substr($2, 1, 1)) == "g") v = v * 1000; print v }'
+}
+
+mib_bytes() {
+	# first rx/tx octet counter of a swconfig mib dump
+	swconfig dev "$1" port "$2" get mib 2>/dev/null | awk -v dir="$3" '
+		{ l = tolower($0) }
+		l ~ ("^[ \t]*" dir "(ok|good)?(bytes|octets)[ \t]*:") && l !~ /(not|bad|err|drop|fail)/ {
+			n = split($0, a, /[^0-9]+/); for (i = n; i >= 1; i--) if (a[i] != "") { print a[i]; exit }
+		}'
+}
+
+emit() {
+	key="$1"; base="$2"
+	silk=$(get "$base$key.silk"); [ -n "$silk" ] || return 0
+	type=$(get "$base$key.type"); port=$(get "$base$key.port")
+	kind=copper
+	case "$key$silk" in *sfp*|*SFP*) kind=sfp ;; esac
+	if [ "$type" = "gsw" ]; then
+		sw=$(get "$base$key.switch"); [ -n "$sw" ] || sw=switch0
+		st=$(swconfig dev "$sw" port "$port" get link 2>/dev/null)
+		case "$st" in *link:up*) link=1; spd=$(speed_of "$st") ;; *) link=0; spd=0 ;; esac
+		rx=$(mib_bytes "$sw" "$port" "rx"); tx=$(mib_bytes "$sw" "$port" "tx")
+		echo "port|$sw:$port|$silk|$kind|$link|${spd:-0}|$rx|$tx"
+	else
+		d=/sys/class/net/$port
+		[ -d "$d" ] || return 0
+		link=$(cat "$d/carrier" 2>/dev/null || echo 0)
+		spd=$(cat "$d/speed" 2>/dev/null); case "$spd" in ''|-*) spd=0 ;; esac
+		[ "$link" = "1" ] || spd=0
+		rx=$(cat "$d/statistics/rx_bytes" 2>/dev/null); tx=$(cat "$d/statistics/tx_bytes" 2>/dev/null)
+		echo "port|$port|$silk|$kind|$link|$spd|$rx|$tx"
+	fi
+}
+
+# front-panel order: SFP, WAN, then the LAN keys as listed by GL
+emit sfp ""
+emit wan_lan ""
+emit wan ""
+for k in secondwan lan1 lan2 lan3 lan4 lan5 lan6 lan7 lan8 lan9 lan10 lan11 lan12 lan13 lan14 lan15 lan16; do
+	emit "$k" "lans."
+done

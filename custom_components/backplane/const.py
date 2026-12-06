@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "backplane"
-VERSION = "0.9.3"
+VERSION = "0.9.5"
 
 CONF_COMMUNITY = "community"
 CONF_SCAN_INTERVAL = "scan_interval"
@@ -150,6 +150,11 @@ LLDP_REM_MAN_ADDR_IF = (1, 0, 8802, 1, 1, 2, 1, 4, 2, 1, 3)
 LLDP_REM_CAP_ENABLED = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 12)
 LLDP_CAP_BRIDGE = 0x20
 LLDP_CAP_ROUTER = 0x08
+# NET-SNMP-EXTEND-MIB nsExtendOutLine; a router-side script named "bp-ports"
+# describes the physical ports (silk labels, ports behind extra switch chips)
+NS_EXTEND_OUT_LINE = (1, 3, 6, 1, 4, 1, 8072, 1, 3, 2, 4, 1, 2)
+PORTS_EXTEND_NAME = "bp-ports"
+VIRTUAL_PORT_BASE = 1_000_000
 LLDP_CAP_WLAN_AP = 0x10
 LLDP_CAP_TELEPHONE = 0x04
 # a discovered neighbour is only suggested after it answered SNMP; result cached

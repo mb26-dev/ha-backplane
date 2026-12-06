@@ -1,0 +1,101 @@
+#!/bin/sh
+# pass_persist bridge: lldpd neighbours -> LLDP-MIB lldpRemTable / lldpRemManAddrTable
+# for OpenWrt builds whose lldpd has no SNMP (AgentX) support
+BASE=".1.0.8802.1.1.2"
+CACHE="/tmp/lldp-snmp.cache"
+MAXAGE=30
+
+build() {
+	lldpcli -f keyvalue show neighbors details 2>/dev/null | awk -v base="$BASE" '
+	function emit(o, t, v,   full, a, n, j, p) {
+		if (v == "") return
+		gsub(/[\r\n\t]/, " ", v)
+		full = base "." o
+		n = split(substr(full, 2), a, ".")
+		p = ""
+		for (j = 1; j <= n; j++) p = p sprintf("%010d", a[j])
+		print p, full, t, v
+	}
+	{
+		eq = index($0, "=")
+		if (eq == 0) next
+		key = substr($0, 1, eq - 1)
+		val = substr($0, eq + 1)
+		if (substr(key, 1, 5) != "lldp.") next
+		rest = substr(key, 6)
+		dot = index(rest, ".")
+		if (dot == 0) next
+		ifn = substr(rest, 1, dot - 1)
+		field = substr(rest, dot + 1)
+		if (!(ifn in seen)) { seen[ifn] = 1; order[++cnt] = ifn }
+		if (field == "chassis.mgmt-ip") {
+			m = split(val, ips, /[ ,]+/)
+			for (x = 1; x <= m; x++)
+				if (ip4[ifn] == "" && ips[x] ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) ip4[ifn] = ips[x]
+			next
+		}
+		if (!((ifn SUBSEP field) in d)) d[ifn, field] = val
+	}
+	END {
+		for (i = 1; i <= cnt; i++) {
+			ifn = order[i]
+			f = "/sys/class/net/" ifn "/ifindex"
+			idx = ""
+			if ((getline idx < f) <= 0) continue
+			close(f)
+			sfx = "0." idx ".1"
+			pid = d[ifn, "port.ifname"]
+			if (pid == "") pid = d[ifn, "port.mac"]
+			if (pid == "") pid = d[ifn, "port.local"]
+			emit("1.4.1.1.7." sfx, "string", pid)
+			emit("1.4.1.1.8." sfx, "string", d[ifn, "port.descr"])
+			emit("1.4.1.1.9." sfx, "string", d[ifn, "chassis.name"])
+			emit("1.4.1.1.10." sfx, "string", d[ifn, "chassis.descr"])
+			if (ip4[ifn] != "") emit("1.4.2.1.3." sfx ".1.4." ip4[ifn], "integer", "2")
+		}
+	}' | sort > "$CACHE.tmp"
+	mv "$CACHE.tmp" "$CACHE"
+}
+
+refresh() {
+	now=$(date +%s)
+	mt=$(date -r "$CACHE" +%s 2>/dev/null || echo 0)
+	[ $((now - mt)) -ge $MAXAGE ] && build
+}
+
+lookup() {
+	awk -v mode="$1" -v req="$2" '
+	BEGIN {
+		n = split(substr(req, 2), a, ".")
+		pk = ""
+		for (j = 1; j <= n; j++) pk = pk sprintf("%010d", a[j])
+	}
+	{
+		hit = (mode == "get") ? ($2 == req) : ($1 > pk)
+		if (hit) {
+			v = $0
+			sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", v)
+			print $2; print $3; print v
+			found = 1
+			exit
+		}
+	}
+	END { if (!found) print "NONE" }' "$CACHE"
+}
+
+if [ "$1" = "dump" ]; then
+	build
+	cut -d" " -f2- "$CACHE"
+	exit 0
+fi
+
+while read -r cmd; do
+	case "$cmd" in
+		PING) echo PONG ;;
+		get) read -r oid; refresh; lookup get "$oid" ;;
+		getnext) read -r oid; refresh; lookup next "$oid" ;;
+		set) read -r oid; read -r val; echo not-writable ;;
+		"") exit 0 ;;
+		*) echo NONE ;;
+	esac
+done

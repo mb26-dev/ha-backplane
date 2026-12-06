@@ -161,3 +161,40 @@ def lldp_suggestable(caps: Any) -> bool:
     if not lldp_is_switch(caps):
         return False
     return not caps[0] & (LLDP_CAP_WLAN_AP | LLDP_CAP_TELEPHONE)
+
+
+def parse_port_lines(lines: list[str]) -> list[dict[str, Any]]:
+    """Parse the output of the router-side ``bp-ports`` script.
+
+    One line per physical port in front-panel order:
+    ``port|<ifname or switchN:P>|<silk label>|<copper|sfp>|<link 1/0>|<speed Mbit>|<rx bytes>|<tx bytes>``
+    """
+
+    def num(value: str) -> int | None:
+        value = value.strip()
+        return int(value) if value.isdigit() else None
+
+    ports = []
+    for line in lines:
+        parts = line.strip().split("|")
+        if len(parts) < 5 or parts[0] != "port" or not parts[1] or not parts[2]:
+            continue
+        parts += [""] * (8 - len(parts))
+        link = parts[4].strip()
+        ports.append(
+            {
+                "ref": parts[1].strip(),
+                "silk": parts[2].strip()[:24],
+                "sfp": parts[3].strip().lower() == "sfp",
+                "link": None if link == "" else link == "1",
+                "speed": num(parts[5]),
+                "rx": num(parts[6]),
+                "tx": num(parts[7]),
+            }
+        )
+    return ports
+
+
+def extend_oid(base: tuple[int, ...], name: str) -> tuple[int, ...]:
+    """OID prefix of an nsExtend table row for ``name`` (length-prefixed ASCII)."""
+    return base + (len(name),) + tuple(name.encode("ascii"))

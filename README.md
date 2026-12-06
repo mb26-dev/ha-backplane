@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.4"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.5"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -311,6 +311,41 @@ entities:
 apk add snmpd        # OpenWrt 25.x (opkg install snmpd on 24.x)
 /etc/init.d/snmpd enable && /etc/init.d/snmpd start
 ```
+
+#### Every physical port, with the labels printed on the case (GL.iNet)
+
+Many routers hide some front-panel ports from Linux: on a GL.iNet Flint 4 the 2.5G ports and the SFP+ cage sit behind an extra switch chip and never show up as network interfaces. A small helper script reads the router's own port map (`/usr/share/gl-eth-ports.json`, `swconfig`) and hands Backplane the complete list in case order, with the printed labels, link, speed and byte counters:
+
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/glinet-router.jpg" alt="GL.iNet router with all ports in case order" width="900"></p>
+
+```
+wget -O /usr/bin/bp-ports https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/extras/openwrt/bp-ports
+chmod 755 /usr/bin/bp-ports && /usr/bin/bp-ports        # prints one line per port
+uci set snmpd.bpports=extend
+uci set snmpd.bpports.name='bp-ports'
+uci set snmpd.bpports.prog='/usr/bin/bp-ports'
+uci commit snmpd && /etc/init.d/snmpd restart
+echo /usr/bin/bp-ports >> /etc/sysupgrade.conf
+```
+
+Backplane picks the list up on the next refresh (or after reloading the device) and draws the ports in one row, in case order. Other routers can provide the same `bp-ports` output (`port|<ifname or switch:port>|<label>|<copper or sfp>|<link 1/0>|<speed Mbit>|<rx bytes>|<tx bytes>`).
+
+#### LLDP neighbours on OpenWrt
+
+`lldpd` on OpenWrt is usually built without SNMP support. `extras/openwrt/lldp-snmp` bridges `lldpcli` into the LLDP-MIB via `pass_persist`, so neighbours (for example Proxmox hosts running `lldpd`) show up on the right port:
+
+```
+opkg install lldpd        # apk add lldpd on OpenWrt 25.x
+wget -O /usr/bin/lldp-snmp https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/extras/openwrt/lldp-snmp
+chmod 755 /usr/bin/lldp-snmp
+uci set snmpd.lldp=pass
+uci set snmpd.lldp.miboid='.1.0.8802.1.1.2'
+uci set snmpd.lldp.prog='/usr/bin/lldp-snmp'
+uci set snmpd.lldp.persist='1'
+uci commit snmpd && /etc/init.d/snmpd restart
+```
+
+List the physical ports in `/etc/config/lldpd` one by one (`list interface 'lan1'` …); glob patterns are dropped by some builds.
 
 ## Support
 

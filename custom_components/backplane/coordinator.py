@@ -35,6 +35,9 @@ from .const import (
     FDB_INTERVAL,
     IP_NET_TO_MEDIA_PHYS,
     MAX_MACS_PER_PORT,
+    NS_EXTEND_OUT_LINE,
+    PORTS_EXTEND_NAME,
+    VIRTUAL_PORT_BASE,
     NEIGHBOUR_PROBE_TTL,
     CONF_PORT_FILTER,
     CONF_SCAN_INTERVAL,
@@ -107,7 +110,9 @@ from .mibs import (
     lldp_ipv4,
     lldp_is_switch,
     lldp_suggestable,
+    extend_oid,
     mikrotik_optics,
+    parse_port_lines,
     uptime_seconds,
     vlan_membership,
     xcvr_value,
@@ -215,6 +220,10 @@ class StaticInfo:
     has_bcast: bool = False
     has_stp: bool = False
     has_hr_uptime: bool = False
+    # physical port description from the router-side bp-ports script
+    ext_order: list[int] = field(default_factory=list)
+    ext_virtual: dict[int, str] = field(default_factory=dict)
+    ext_sfp: set[int] = field(default_factory=set)
     hr_cpus: list[int] = field(default_factory=list)
 
 
@@ -307,6 +316,58 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _vol_data(self) -> dict[str, Any]:
         return {"day": self._vol_day, "ports": {str(k): v for k, v in self._vol.items()}}
+
+    async def _fill_virtual_ports(self, info: StaticInfo, values: dict[Oid, Any]) -> None:
+        """Feed ports that only the bp-ports script knows into the normal IF-MIB path."""
+        try:
+            described = await self._read_port_script()
+        except SnmpError as err:
+            _LOGGER.debug("bp-ports not readable on %s: %s", self.host, err)
+            return
+        by_ref = {item["ref"]: item for item in described}
+        for index, ref in info.ext_virtual.items():
+            item = by_ref.get(ref)
+            if item is None:
+                continue
+            up = bool(item["link"])
+            values[IF_OPER_STATUS + (index,)] = 1 if up else 2
+            values[IF_ADMIN_STATUS + (index,)] = 1
+            values[IF_HIGH_SPEED + (index,)] = item["speed"] or 0
+            if item["rx"] is not None and item["tx"] is not None:
+                values[IF_HC_IN_OCTETS + (index,)] = item["rx"]
+                values[IF_HC_OUT_OCTETS + (index,)] = item["tx"]
+            values[IF_IN_ERRORS + (index,)] = 0
+            values[IF_OUT_ERRORS + (index,)] = 0
+
+    async def _read_port_script(self) -> list[dict[str, Any]]:
+        lines = await self.client.walk(extend_oid(NS_EXTEND_OUT_LINE, PORTS_EXTEND_NAME))
+        return parse_port_lines([_text(v) for _, v in sorted(lines.items())])
+
+    async def _apply_port_script(
+        self, info: StaticInfo, names: dict[Any, Any], aliases: dict[Any, Any], types: dict[Any, Any]
+    ) -> None:
+        """Replace the auto-detected ports with the device's own physical port list."""
+        try:
+            described = await self._read_port_script()
+        except SnmpError:
+            return
+        if not described:
+            return
+        by_name = {_text(v): k[0] for k, v in names.items()}
+        keep: dict[int, dict[str, Any]] = {i: p for i, p in info.ports.items() if p["kind"] == "lag"}
+        for n, item in enumerate(described):
+            index = by_name.get(item["ref"])
+            if index is None:
+                index = VIRTUAL_PORT_BASE + n
+                info.ext_virtual[index] = item["ref"]
+                alias = ""
+            else:
+                alias = _text(aliases.get((index,)))
+            keep[index] = {"name": item["silk"], "alias": alias, "kind": "eth"}
+            info.ext_order.append(index)
+            if item["sfp"]:
+                info.ext_sfp.add(index)
+        info.ports = keep
 
     def _known_data(self) -> dict[str, Any]:
         return {
@@ -401,6 +462,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "alias": _text(aliases.get(suffix)),
                 "kind": kind,
             }
+
+        await self._apply_port_script(info, names, aliases, types)
 
         # trunk membership via ifStackTable (higher = trunk, lower = member)
         stack = await client.walk(IF_STACK_STATUS)
@@ -746,11 +809,15 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         client = self.client
         await self._vol_prepare()
         indexes = sorted(info.ports)
+        if info.ext_order:
+            indexes = info.ext_order + [i for i in indexes if i not in info.ext_order]
 
         oids: list[Oid] = [SYS_UPTIME]
         if info.has_hr_uptime:
             oids.append(HR_SYSTEM_UPTIME)
         for index in indexes:
+            if index in info.ext_virtual:
+                continue
             oids += [
                 IF_OPER_STATUS + (index,),
                 IF_ADMIN_STATUS + (index,),
@@ -761,7 +828,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 IF_OUT_ERRORS + (index,),
                 IF_LAST_CHANGE + (index,),
             ]
-        eth = [i for i in indexes if info.ports[i]["kind"] == "eth"]
+        eth = [i for i in indexes if info.ports[i]["kind"] == "eth" and i not in info.ext_virtual]
         if info.has_dot3:
             for i in eth:
                 oids += [DOT3_DUPLEX + (i,), DOT3_FCS_ERRORS + (i,)]
@@ -795,6 +862,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             values.update(part)
         if SYS_UPTIME not in values:
             raise SnmpError("sysUpTime missing")
+        if info.ext_virtual:
+            await self._fill_virtual_ports(info, values)
 
         optical_values: dict[Oid, Any] = {}
         if info.mikrotik_optics:
@@ -858,6 +927,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "ie": int(values.get(IF_IN_ERRORS + (index,), 0) or 0),
                 "oe": int(values.get(IF_OUT_ERRORS + (index,), 0) or 0),
             }
+            if index in info.ext_sfp:
+                port["f"] = True
             if is_up and speed:
                 port["u"] = round(max(rate_in, rate_out) / (int(speed) * 1_000_000) * 100, 1)
             bcast = values.get(IF_HC_IN_BCAST + (index,))
@@ -1014,6 +1085,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         data: dict[str, Any] = {
             "system": {
                 "name": info.name,
+                **({"layout": "row"} if info.ext_order else {}),
                 "host": self.host,
                 "model": info.model,
                 "manufacturer": info.manufacturer,

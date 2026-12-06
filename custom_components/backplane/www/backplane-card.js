@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.9.4";
+const BP_VERSION = "0.9.5";
 
 const SPEED_COLORS = [
   [100000, "#f5f5f5", "100G"],
@@ -502,7 +502,7 @@ class BackplaneCard extends HTMLElement {
     ].join("");
 
     const selected = this._selected[item.entity];
-    const smallDevice = this._layout(item, eth).copper.length <= 8;
+    const smallDevice = sys.layout === "row" ? eth.length <= 12 : this._layout(item, eth).copper.length <= 8;
     const svg = this._narrow && !smallDevice
       ? this._renderStacked(item, sys, eth, lagColor, selected, a.sensors || [], poe)
       : this._renderPanel(item, sys, eth, lagColor, selected, a.sensors || [], poe, this._narrow ? 3 : 0);
@@ -580,7 +580,12 @@ class BackplaneCard extends HTMLElement {
     </div></div>`;
   }
 
-  _layout(item, eth) {
+  _layout(item, eth, row = false) {
+    // device describes its own front panel (bp-ports): one row in that order
+    if (row) return { copper: eth, fiber: [] };
+    if (eth.some((p) => p.f)) {
+      return { copper: eth.filter((p) => !p.f), fiber: eth.filter((p) => p.f) };
+    }
     let sfp = item.sfp_ports ?? this._config.sfp_ports;
     if (sfp == null) sfp = eth.length === 28 || eth.length === 52 ? 4 : 0;
     sfp = Math.max(0, Math.min(sfp, eth.length));
@@ -636,10 +641,11 @@ class BackplaneCard extends HTMLElement {
   }
 
   _renderPanel(item, sys, eth, lagColor, selected, sensors, poe, part, bare = false) {
-    let { copper, fiber } = this._layout(item, eth);
+    const row = sys.layout === "row";
+    let { copper, fiber } = this._layout(item, eth, row);
     const compact = part > 0;
     const fiberAll = fiber.length;
-    const single = copper.length <= 8;
+    const single = copper.length <= 8 || (row && copper.length <= 12);
     if (compact && part !== 3) {
       const totalCols = Math.ceil(copper.length / 2);
       const split = Math.min(totalCols, Math.max(1, Math.ceil(totalCols / 2 / 6) * 6)) * 2;
@@ -801,7 +807,7 @@ class BackplaneCard extends HTMLElement {
       const col = single ? k : Math.floor(k / 2);
       const bottom = single ? false : k % 2 === 1;
       const x = LEFT + col * PITCH + Math.floor(col / GROUP) * GROUP_GAP + pastWan;
-      parts.push(place(port, x, bottom ? ROW2 : TOP, bottom, false));
+      parts.push(place(port, x, bottom ? ROW2 : TOP, bottom, !!port.f));
       if (single && isWanPort(port)) pastWan = wanGap;
     });
     fiber.forEach((port, k) => {
