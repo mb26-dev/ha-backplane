@@ -25,6 +25,7 @@ from .const import (
     CONF_COMMUNITY,
     CONF_NEW_DEVICE_EVENTS,
     CONF_PORT_EVENTS,
+    CONF_SUGGEST_NEIGHBOURS,
     CONF_PORT_FILTER,
     CONF_PRIV_PASSWORD,
     CONF_PRIV_PROTOCOL,
@@ -313,6 +314,9 @@ class BackplaneOptionsFlow(OptionsFlow):
                 vol.Optional(CONF_PORT_EVENTS, default=options.get(CONF_PORT_EVENTS, True)): bool,
                 vol.Optional(
                     CONF_NEW_DEVICE_EVENTS, default=options.get(CONF_NEW_DEVICE_EVENTS, True)
+                ): bool,
+                vol.Optional(
+                    CONF_SUGGEST_NEIGHBOURS, default=options.get(CONF_SUGGEST_NEIGHBOURS, True)
                 ): bool,
             }
         )

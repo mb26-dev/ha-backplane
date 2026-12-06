@@ -72,7 +72,8 @@
           "scan_interval": "Abfrageintervall (Sekunden)",
           "port_filter": "Port-Filter (Regex auf den Interface-Namen, leer = automatisch)",
           "port_events": "Port-Events auslösen (Link an/aus, Speed-Wechsel)",
-          "new_device_events": "Ereignis auslösen, wenn ein neues Gerät an einem Port auftaucht"
+          "new_device_events": "Ereignis auslösen, wenn ein neues Gerät an einem Port auftaucht",
+          "suggest_neighbours": "Per LLDP gefundene Nachbar-Switches vorschlagen (nur Geräte, die per SNMP antworten)"
         }
       }
     },

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 DOMAIN = "backplane"
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 
 CONF_COMMUNITY = "community"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_PORT_FILTER = "port_filter"
 CONF_PORT_EVENTS = "port_events"
 CONF_NEW_DEVICE_EVENTS = "new_device_events"
+CONF_SUGGEST_NEIGHBOURS = "suggest_neighbours"
 CONF_SNMP_VERSION = "snmp_version"
 CONF_V3_USER = "v3_user"
 CONF_AUTH_PROTOCOL = "auth_protocol"
@@ -149,6 +150,10 @@ LLDP_REM_MAN_ADDR_IF = (1, 0, 8802, 1, 1, 2, 1, 4, 2, 1, 3)
 LLDP_REM_CAP_ENABLED = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 12)
 LLDP_CAP_BRIDGE = 0x20
 LLDP_CAP_ROUTER = 0x08
+LLDP_CAP_WLAN_AP = 0x10
+LLDP_CAP_TELEPHONE = 0x04
+# a discovered neighbour is only suggested after it answered SNMP; result cached
+NEIGHBOUR_PROBE_TTL = 24 * 3600
 
 # HP-ICF-TRANSCEIVER-MIB hpicfXcvrInfoTable (indexed by ifIndex)
 HP_XCVR = (1, 3, 6, 1, 4, 1, 11, 2, 14, 11, 5, 1, 82, 1, 1, 1, 1)

@@ -26,6 +26,7 @@ from .const import (
     AUTO_EXCLUDE,
     CONF_NEW_DEVICE_EVENTS,
     CONF_PORT_EVENTS,
+    CONF_SUGGEST_NEIGHBOURS,
     DOT1D_BASE_PORT_IFINDEX,
     DOT1D_TP_FDB_PORT,
     DOT1Q_TP_FDB_PORT,
@@ -34,6 +35,7 @@ from .const import (
     FDB_INTERVAL,
     IP_NET_TO_MEDIA_PHYS,
     MAX_MACS_PER_PORT,
+    NEIGHBOUR_PROBE_TTL,
     CONF_PORT_FILTER,
     CONF_SCAN_INTERVAL,
     DEFAULT_PORT,
@@ -79,8 +81,6 @@ from .const import (
     HP_XCVR_TEMP,
     HP_XCVR_TX_POWER,
     HP_XCVR_TYPE,
-    LLDP_CAP_BRIDGE,
-    LLDP_CAP_ROUTER,
     LLDP_LOC_PORT_ID,
     LLDP_REM_CAP_ENABLED,
     LLDP_REM_MAN_ADDR_IF,
@@ -101,7 +101,14 @@ from .const import (
 )
 from .config_flow import build_client
 from .health import evaluate
-from .mibs import lldp_ipv4, uptime_seconds, vlan_membership, xcvr_value
+from .mibs import (
+    lldp_ipv4,
+    lldp_is_switch,
+    lldp_suggestable,
+    uptime_seconds,
+    vlan_membership,
+    xcvr_value,
+)
 from .reach import Reachability, find_new_macs, remember_macs
 from .snmp import Oid, SnmpClient, SnmpError, SnmpTimeout
 from .vendors import detect_vendor
@@ -459,9 +466,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 info.neighbors[if_index]["ip"] = ip
             caps = rem_caps.get(suffix)
             if isinstance(caps, bytes) and caps:
-                info.neighbors[if_index]["switch"] = bool(
-                    caps[0] & (LLDP_CAP_BRIDGE | LLDP_CAP_ROUTER)
-                )
+                info.neighbors[if_index]["switch"] = lldp_is_switch(caps)
+                info.neighbors[if_index]["offer"] = lldp_suggestable(caps)
 
         # pluggable transceivers (HP/Aruba ProVision)
         if info.is_hp:
@@ -510,26 +516,67 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return info
 
     def _offer_neighbours(self, info: StaticInfo) -> None:
-        """Suggest LLDP neighbours that are switches/routers and not set up yet."""
+        """Suggest LLDP neighbour switches that answer SNMP and are not set up yet."""
         known = {
             entry.data.get(CONF_HOST)
             for entry in self.hass.config_entries.async_entries(DOMAIN, include_ignore=True, include_disabled=True)
         }
+        enabled = bool(self.config_entry.options.get(CONF_SUGGEST_NEIGHBOURS, True))
         for neighbour in info.neighbors.values():
             ip = neighbour.get("ip")
-            if not ip or ip in known or ip == self.host or not neighbour.get("switch"):
+            if not ip or ip in known or ip == self.host:
                 continue
             known.add(ip)
-            discovery_flow.async_create_flow(
+            if not enabled or not neighbour.get("offer"):
+                self._withdraw_suggestion(ip)
+                continue
+            self.config_entry.async_create_background_task(
                 self.hass,
-                DOMAIN,
-                context={"source": SOURCE_INTEGRATION_DISCOVERY},
-                data={
-                    CONF_HOST: ip,
-                    CONF_NAME: neighbour.get("name") or ip,
-                    "source_entry": self.config_entry.entry_id,
-                },
+                self._probe_and_offer(ip, neighbour.get("name") or ip),
+                f"{DOMAIN} probe {ip}",
             )
+
+    async def _probe_and_offer(self, ip: str, name: str) -> None:
+        """Suggest a neighbour only after it answered SNMP with our credentials."""
+        cache: dict[str, tuple[float, bool]] = self.hass.data.setdefault(DOMAIN, {}).setdefault("probe", {})
+        now = time.time()
+        cached = cache.get(ip)
+        if cached is not None and now - cached[0] < NEIGHBOUR_PROBE_TTL:
+            answers = cached[1]
+        else:
+            data = {**self.config_entry.data, CONF_HOST: ip, CONF_PORT: DEFAULT_PORT}
+            client = build_client(data, timeout=3.0, retries=1)
+            try:
+                values = await client.get([SYS_OBJECT_ID])
+                answers = SYS_OBJECT_ID in values
+            except (SnmpError, OSError):
+                answers = False
+            finally:
+                client.close()
+            cache[ip] = (now, answers)
+            _LOGGER.debug("Neighbour %s (%s) answers SNMP: %s", name, ip, answers)
+        if not answers:
+            self._withdraw_suggestion(ip)
+            return
+        discovery_flow.async_create_flow(
+            self.hass,
+            DOMAIN,
+            context={"source": SOURCE_INTEGRATION_DISCOVERY},
+            data={
+                CONF_HOST: ip,
+                CONF_NAME: name,
+                "source_entry": self.config_entry.entry_id,
+            },
+        )
+
+    def _withdraw_suggestion(self, ip: str) -> None:
+        """Remove an open discovery for a device that should not be suggested."""
+        unique_id = f"{ip}:{DEFAULT_PORT}"
+        for flow in self.hass.config_entries.flow.async_progress_by_handler(
+            DOMAIN, match_context={"source": SOURCE_INTEGRATION_DISCOVERY}
+        ):
+            if flow.get("context", {}).get("unique_id") == unique_id:
+                self.hass.config_entries.flow.async_abort(flow["flow_id"])
 
     async def async_restart_poe(self, index: int) -> None:
         """Power-cycle PoE on one port (needs SNMP write access)."""

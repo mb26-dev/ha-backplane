@@ -109,3 +109,18 @@ def test_report_shows_outages():
     html_doc, text = health.render_report([dev])
     assert "Outages 24 h" in html_doc
     assert "outages 24 h: 2" in text
+
+
+def test_lldp_suggestable_skips_home_routers_and_repeaters():
+    switch = bytes([0x20, 0x00])            # bridge
+    routing_switch = bytes([0x28, 0x00])    # bridge + router
+    fritz_box = bytes([0x3C, 0x00])         # bridge + WLAN AP + router + telephone
+    repeater = bytes([0x30, 0x00])          # bridge + WLAN AP
+    station = bytes([0x80, 0x00])           # other (e.g. a Linux host)
+    assert mibs.lldp_suggestable(switch)
+    assert mibs.lldp_suggestable(routing_switch)
+    assert not mibs.lldp_suggestable(fritz_box)
+    assert not mibs.lldp_suggestable(repeater)
+    assert not mibs.lldp_suggestable(station)
+    assert not mibs.lldp_suggestable(None)
+    assert mibs.lldp_is_switch(repeater)

@@ -132,9 +132,9 @@ Connection settings can be changed later with **⋮ → Reconfigure** on the dev
 
 ### Discovered switches
 
-Once one switch is set up, Backplane reads its LLDP neighbours. Every neighbour that announces itself as a bridge or router and sends a management IPv4 address shows up under **Settings → Devices & services → Discovered**. Confirming it tries the credentials of the switch that saw it; if they do not fit, the SNMP form opens for that device. Ignore a suggestion to hide it for good.
+Once one switch is set up, Backplane reads its LLDP neighbours. A neighbour that announces itself as a bridge or router and sends a management IPv4 address is first asked once via SNMP with the credentials of the switch that saw it (cached for 24 h). Only devices that answer show up under **Settings → Devices & services → Discovered**, so home routers and Wi-Fi repeaters without SNMP (e.g. a FRITZ!Box) are not suggested; devices that announce themselves as WLAN access point or telephone are skipped as well. Confirming a suggestion uses the same credentials; if they do not fit, the SNMP form opens for that device. Ignore a suggestion to hide it for good, or switch suggestions off in the options.
 
-Options: polling interval (default 30 s, 10-600 s), port events on/off and an optional port filter (regular expression on the interface name, e.g. `^(wan|lan\d+)$`; empty = auto). Interface names, trunks, LLDP neighbours and VLANs are re-read every 10 minutes.
+Options: polling interval (default 30 s, 10-600 s), port events on/off, new device events on/off, neighbour suggestions on/off and an optional port filter (regular expression on the interface name, e.g. `^(wan|lan\d+)$`; empty = auto). Interface names, trunks, LLDP neighbours and VLANs are re-read every 10 minutes.
 
 ## Entities
 

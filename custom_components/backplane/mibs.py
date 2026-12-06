@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .const import XCVR_NO_LIGHT
+from .const import (
+    LLDP_CAP_BRIDGE,
+    LLDP_CAP_ROUTER,
+    LLDP_CAP_TELEPHONE,
+    LLDP_CAP_WLAN_AP,
+    XCVR_NO_LIGHT,
+)
 
 
 def lldp_ipv4(suffix: tuple[int, ...]) -> str | None:
@@ -68,3 +74,19 @@ def uptime_seconds(sys_ticks: Any, hr_ticks: Any) -> float | None:
     if isinstance(sys_ticks, int):
         return sys_ticks / 100
     return None
+
+
+def lldp_is_switch(caps: Any) -> bool:
+    """Bridge or router bit set in lldpRemSysCapEnabled."""
+    return isinstance(caps, (bytes, bytearray)) and bool(caps) and bool(caps[0] & (LLDP_CAP_BRIDGE | LLDP_CAP_ROUTER))
+
+
+def lldp_suggestable(caps: Any) -> bool:
+    """Worth suggesting as a new Backplane device.
+
+    Home routers and Wi-Fi repeaters (e.g. FRITZ!Box) announce bridge/router
+    together with WLAN access point or telephone; real switches do not.
+    """
+    if not lldp_is_switch(caps):
+        return False
+    return not caps[0] & (LLDP_CAP_WLAN_AP | LLDP_CAP_TELEPHONE)

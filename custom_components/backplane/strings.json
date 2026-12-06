@@ -71,7 +71,8 @@
           "scan_interval": "Polling interval (seconds)",
           "port_filter": "Port filter (regex on interface name, empty = auto)",
           "port_events": "Fire port events (link up/down, speed change)",
-          "new_device_events": "Fire an event when a new device appears on a port"
+          "new_device_events": "Fire an event when a new device appears on a port",
+          "suggest_neighbours": "Suggest neighbour switches found via LLDP (only devices that answer SNMP)"
         },
         "description": "Auto mode hides bridges, Wi-Fi, VPN and VLAN sub-interfaces. Example filter for OpenWrt: ^(wan|lan\\d+)$"
       }
