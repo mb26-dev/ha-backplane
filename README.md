@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/banner.jpg" alt="Backplane - SNMP Monitor" width="100%">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/banner.jpg" alt="Backplane - SNMP Monitor" width="100%">
 </p>
 
 <p align="center">
@@ -9,17 +9,29 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src=".github/badge-release.svg" alt="Release v0.7.1"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
+  <a href="https://ko-fi.com/mb26dev"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
+</p>
+
+## 📸 Screenshots
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/card-desktop.jpg" alt="Switch front panel with PoE, trunk, health and port details" width="900">
 </p>
 
 <p align="center">
-  <img src="images/card-desktop.jpg" alt="Switch front panel with PoE, trunk, health and port details" width="900">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/router-desktop.jpg" alt="Topology link between two switches and an OpenWrt router" width="900">
 </p>
 
 <p align="center">
-  <img src="images/router-desktop.jpg" alt="Topology link between two switches and an OpenWrt router" width="900">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/vlan-view.jpg" alt="VLAN view" width="900">
 </p>
+
+| Switch | Router | VLAN view | Offline |
+|---|---|---|---|
+| <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/card-phone.jpg" alt="Switch on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/router-phone.jpg" alt="OpenWrt router on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/vlan-phone.jpg" alt="VLAN view on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/offline-phone.jpg" alt="Offline device on a phone" width="200"> |
 
 ## Features
 
@@ -52,11 +64,6 @@ Tested with HP J9773A 2530-24G-PoEP (YA.16.11) and an OpenWrt router (Xiaomi AX3
 
 - **Routers / OpenWrt** - bridges, Wi-Fi, VPN and VLAN sub-interfaces are hidden automatically, the WAN port is highlighted and small devices get a single-row panel. CPU and uptime come from HOST-RESOURCES-MIB, so restarting `snmpd` is not mistaken for a reboot.
 
-<p align="center">
-  <img src="images/card-phone.jpg" alt="Switch on a phone" width="300">
-  &nbsp;
-  <img src="images/router-phone.jpg" alt="OpenWrt router on a phone" width="300">
-</p>
 
 ## Installation
 
@@ -138,7 +145,7 @@ Options: polling interval (default 30 s, 10-600 s), port events on/off, new devi
 
 ## Entities
 
-<p align="center"><img src="images/device-page.jpg" alt="Backplane device in Home Assistant" width="700"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/device-page.jpg" alt="Backplane device in Home Assistant" width="700"></p>
 
 | Entity | Description |
 |---|---|
@@ -230,7 +237,7 @@ actions:
       message: "{{ report.text }}"
 ```
 
-<p align="center"><img src="images/health-report.jpg" alt="Health report e-mail" width="560"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/health-report.jpg" alt="Health report e-mail" width="560"></p>
 
 For an HTML mail use the SMTP integration's legacy notify action (`notify.<smtp_name>`) with `data: {html: "{{ report.html }}"}`.
 
@@ -261,15 +268,15 @@ entities:
 
 Tap the **VLAN** chip in the header to colour the ports by VLAN. Untagged ports show their VLAN ID, tagged VLANs are drawn as dots under the port:
 
-<p align="center"><img src="images/vlan-view.jpg" alt="VLAN view" width="900"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/vlan-view.jpg" alt="VLAN view" width="900"></p>
 
 When a device stops answering, the card switches to an OFFLINE panel with the time of the outage and the last contact, and dims the last known front panel:
 
-<p align="center"><img src="images/offline.jpg" alt="Device offline" width="900"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/offline.jpg" alt="Device offline" width="900"></p>
 
 The card has a visual editor (device picker):
 
-<p align="center"><img src="images/card-editor.jpg" alt="Card editor" width="420"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/card-editor.jpg" alt="Card editor" width="420"></p>
 
 ### Vendor badges
 
