@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.2"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.3"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
   <a href="https://ko-fi.com/mb26dev"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
@@ -35,7 +35,7 @@
 
 ## Features
 
-- **Front panel** - every port drawn like the real switch (odd/even rows, SFP cage), link LED coloured by speed (10M / 100M / 1G / 10G), activity LED blinking with real traffic, utilisation bar per port
+- **Front panel** - every port drawn like the real switch (odd/even rows, SFP cage), link LED coloured by speed (10M / 100M / 1G / 2.5G / 5G / 10G / 25G / 40G / 100G, the legend lists only the speeds in use), activity LED blinking with real traffic, utilisation bar per port
 - **PoE** - budget bar, powered ports with a bolt icon and per-port watts (HP/Aruba ProCurve)
 - **Trunks** - static and LACP trunks (ifStackTable) highlighted around their member ports
 - **LLDP** - neighbours per port (name and remote port), shown on the panel and in a list
@@ -265,6 +265,10 @@ entities:
 | `entity` / `entities` | one or more `sensor.*_backplane` entities |
 | `sfp_ports` | number of SFP ports at the end (auto: 4 for 28/52-port switches) |
 | `topology` | `false` hides the link diagram between devices |
+
+Link colours by speed - the legend only lists the speeds that are actually in use on the device:
+
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/speed-colours.jpg" alt="Port colours by link speed" width="900"></p>
 
 Tap the **VLAN** chip in the header to colour the ports by VLAN. Untagged ports show their VLAN ID, tagged VLANs are drawn as dots under the port:
 

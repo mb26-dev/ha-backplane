@@ -2,13 +2,18 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.9.2";
+const BP_VERSION = "0.9.3";
 
 const SPEED_COLORS = [
-  [10000, "#00e5ff"],
-  [1000, "#ffd700"],
-  [100, "#ff9f1a"],
-  [1, "#ff5252"],
+  [100000, "#f5f5f5", "100G"],
+  [40000, "#e040fb", "40G"],
+  [25000, "#448aff", "25G"],
+  [10000, "#00e5ff", "10G"],
+  [5000, "#1de9b6", "5G"],
+  [2500, "#76ff03", "2.5G"],
+  [1000, "#ffd700", "1G"],
+  [100, "#ff9f1a", "100M"],
+  [1, "#ff5252", "10M"],
 ];
 const LAG_COLORS = ["#b388ff", "#69f0ae", "#ff80ab", "#40c4ff"];
 const IN_COLOR = "#ffd700";
@@ -513,10 +518,10 @@ class BackplaneCard extends HTMLElement {
             speedLabel(lag.spd),
           )}${lag.mem && lag.mem.length ? ` &middot; ${esc(lag.mem.join("+"))}` : ""}</span>`,
       ),
-      `<span class="lg"><i style="background:#00e5ff"></i>10G</span>`,
-      `<span class="lg"><i style="background:#ffd700"></i>1G</span>`,
-      `<span class="lg"><i style="background:#ff9f1a"></i>100M</span>`,
-      `<span class="lg"><i style="background:#ff5252"></i>10M</span>`,
+      // only the speed classes that are in use on this device
+      ...SPEED_COLORS.filter(([limit], i) =>
+        ports.some((p) => p.k !== "lag" && p.up && p.spd >= limit && (i === 0 || p.spd < SPEED_COLORS[i - 1][0])),
+      ).map(([, color, label]) => `<span class="lg"><i style="background:${color}"></i>${label}</span>`),
     ].join("");
 
     const hist = this._history[item.entity] || { in: [], out: [] };
