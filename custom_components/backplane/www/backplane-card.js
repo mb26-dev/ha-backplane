@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.9.3";
+const BP_VERSION = "0.9.4";
 
 const SPEED_COLORS = [
   [100000, "#f5f5f5", "100G"],
@@ -28,6 +28,10 @@ const fmtDur = (seconds) => {
   if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
   return `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`;
 };
+
+// uplink port: named wan* by the device or renamed to "WAN" via port_names
+const isWanPort = (p) => /^wan/i.test(p.n) || /^wan$/i.test(p.a || "");
+const panelLabel = (p) => (/^wan/i.test(p.n) ? p.n.toUpperCase() : /^wan$/i.test(p.a || "") ? "WAN" : p.n);
 
 const isOffline = (state) =>
   !state || state.state === "unavailable" || !!(state.attributes.conn && state.attributes.conn.online === false);
@@ -654,7 +658,7 @@ class BackplaneCard extends HTMLElement {
     const LEFT = compact ? 24 : 156;
     let TOP = 34;
     const ROW2 = TOP + PH + 24;
-    const wanGap = single && copper.some((p) => /^wan/i.test(p.n)) ? 16 : 0;
+    const wanGap = single && copper.some(isWanPort) ? 16 : 0;
     const cols = single ? copper.length : Math.ceil(copper.length / 2);
     const groups = Math.max(1, Math.ceil(cols / GROUP));
     const copperWidth = cols * PITCH + (groups - 1) * GROUP_GAP + wanGap;
@@ -777,7 +781,7 @@ class BackplaneCard extends HTMLElement {
       const disabledX = !port.adm
         ? `<path d="M14 10 L${PW - 14} ${PH - 10} M${PW - 14} 10 L14 ${PH - 10}" stroke="#ff5252" stroke-width="2"/>`
         : "";
-      const isWan = /^wan/i.test(port.n);
+      const isWan = isWanPort(port);
       const labelY = bottom ? PH + 13 : -6;
       return `
         <g class="port ${isSel ? "sel" : ""}" data-port="${port.i}" data-entity="${esc(item.entity)}" transform="translate(${x} ${y})">
@@ -788,7 +792,7 @@ class BackplaneCard extends HTMLElement {
           }/>
           <g ${flip}>${socket}${linkLed}${actLed}${utilBar}</g>
           ${bolt}${nbDot}${disabledX}${vlanFill}
-          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="10" ${isWan ? 'font-weight="700"' : ""}>${esc(isWan ? port.n.toUpperCase() : port.n)}</text>
+          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="10" ${isWan ? 'font-weight="700"' : ""}>${esc(panelLabel(port))}</text>
         </g>`;
     };
 
@@ -798,7 +802,7 @@ class BackplaneCard extends HTMLElement {
       const bottom = single ? false : k % 2 === 1;
       const x = LEFT + col * PITCH + Math.floor(col / GROUP) * GROUP_GAP + pastWan;
       parts.push(place(port, x, bottom ? ROW2 : TOP, bottom, false));
-      if (single && /^wan/i.test(port.n)) pastWan = wanGap;
+      if (single && isWanPort(port)) pastWan = wanGap;
     });
     fiber.forEach((port, k) => {
       const col = Math.floor(k / 2);
