@@ -31,9 +31,28 @@ def lldp_ipv4(suffix: tuple[int, ...]) -> str | None:
     return None
 
 
+def sane_temperature(value: Any) -> int | float | None:
+    """Return a plausible transceiver temperature in degC, None for sentinels.
+
+    Some devices (MikroTik SwOS) report "no sensor" as -128, which arrives as
+    the unsigned Gauge32 0xFFFFFF80 = 4294967168.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, int) and value >= 2**31:
+        value -= 2**32
+    if value <= -60 or value >= 150:
+        return None
+    return value
+
+
 def xcvr_value(value: Any) -> float | None:
     """Convert a thousandths-unit transceiver reading, None when absent/dark."""
-    if not isinstance(value, int) or value == XCVR_NO_LIGHT:
+    if not isinstance(value, int):
+        return None
+    if value >= 2**31:
+        value -= 2**32
+    if value == XCVR_NO_LIGHT:
         return None
     return round(value / 1000, 2)
 
@@ -56,16 +75,19 @@ class MikrotikOptic:
         row = {column: values.get(MIKROTIK_OPTICAL + (column, self.index)) for column in self.columns}
         if row.get(_OPTICAL_MODULE_PRESENT) == 0:
             return None
-        temperature = row.get(_OPTICAL_TEMPERATURE)
+        temperature = sane_temperature(row.get(_OPTICAL_TEMPERATURE))
         tx = xcvr_value(row.get(_OPTICAL_TX_POWER))
         rx = xcvr_value(row.get(_OPTICAL_RX_POWER))
         if self.wavelength in (0, 65535):
             # Copper/DAC modules can report zero in unsupported optical columns.
             tx = None if tx == 0 else tx
             rx = None if rx == 0 else rx
+        if temperature is None and tx is None and rx is None:
+            # empty cage (SwOS keeps the row but every reading is a sentinel)
+            return None
         return {
             "type": self.label,
-            "t": temperature if isinstance(temperature, int) else None,
+            "t": temperature,
             "tx": tx,
             "rx": rx,
         }

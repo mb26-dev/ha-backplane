@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.5"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.6"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -30,13 +30,17 @@
   <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/vlan-view.jpg" alt="VLAN view" width="900">
 </p>
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/qsfp-switch.jpg" alt="40G/10G spine switch with QSFP+ cages and CLI-style port names" width="900">
+</p>
+
 | Switch | Router | VLAN view | Offline |
 |---|---|---|---|
 | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/card-phone.jpg" alt="Switch on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/router-phone.jpg" alt="OpenWrt router on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/vlan-phone.jpg" alt="VLAN view on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/offline-phone.jpg" alt="Offline device on a phone" width="200"> |
 
 ## Features
 
-- **Front panel** - every port drawn like the real switch (odd/even rows, SFP cage), link LED coloured by speed (10M / 100M / 1G / 2.5G / 5G / 10G / 25G / 40G / 100G, the legend lists only the speeds in use), activity LED blinking with real traffic, utilisation bar per port
+- **Front panel** - every port drawn like the real switch (odd/even rows, SFP/SFP+/QSFP cages, long interface names shortened like the CLI: `Fo 0/0`, `Te 0/24`, `Gi 1/0/1`), link LED coloured by speed (10M / 100M / 1G / 2.5G / 5G / 10G / 25G / 40G / 100G, the legend lists only the speeds in use), activity LED blinking with real traffic, utilisation bar per port
 - **PoE** - budget bar, powered ports with a bolt icon and per-port watts (HP/Aruba ProCurve)
 - **Trunks** - static and LACP trunks (ifStackTable) highlighted around their member ports
 - **LLDP** - neighbours per port (name and remote port), shown on the panel and in a list

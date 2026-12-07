@@ -110,7 +110,7 @@ def evaluate(data: dict[str, Any]) -> dict[str, Any]:
         sfp = port.get("sfp") or {}
         if port.get("up") and isinstance(sfp.get("rx"), (int, float)) and sfp["rx"] <= SFP_RX_WARN_DBM:
             findings.append(_finding(WARNING, "sfp_rx_low", f"Port {name}: low optical receive level ({sfp['rx']:.1f} dBm) - check fibre and connectors", name))
-        if isinstance(sfp.get("t"), (int, float)) and sfp["t"] >= SFP_TEMP_WARN_C:
+        if isinstance(sfp.get("t"), (int, float)) and SFP_TEMP_WARN_C <= sfp["t"] < 150:
             findings.append(_finding(WARNING, "sfp_hot", f"Port {name}: transceiver at {sfp['t']:.0f} \u00b0C", name))
         bcast = port.get("bc")
         if isinstance(bcast, int):

@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.9.5";
+const BP_VERSION = "0.9.6";
 
 const SPEED_COLORS = [
   [100000, "#f5f5f5", "100G"],
@@ -31,7 +31,35 @@ const fmtDur = (seconds) => {
 
 // uplink port: named wan* by the device or renamed to "WAN" via port_names
 const isWanPort = (p) => /^wan/i.test(p.n) || /^wan$/i.test(p.a || "");
-const panelLabel = (p) => (/^wan/i.test(p.n) ? p.n.toUpperCase() : /^wan$/i.test(p.a || "") ? "WAN" : p.n);
+// CLI-style short interface names (Dell OS, Cisco IOS, Arista …)
+const SHORT_PORT = [
+  [/^hundredGig(abit)?E(thernet)?\s*/i, "Hu "],
+  [/^fiftyGig(abit)?E(thernet)?\s*/i, "Fi "],
+  [/^fortyGig(abit)?E(thernet)?\s*/i, "Fo "],
+  [/^twentyFiveGig(abit)?E(thernet)?\s*/i, "Tf "],
+  [/^tenGig(abit)?E(thernet)?\s*/i, "Te "],
+  [/^fiveGig(abit)?E(thernet)?\s*/i, "Fiv "],
+  [/^twoGig(abit)?E(thernet)?\s*/i, "Tw "],
+  [/^gigabitEthernet\s*/i, "Gi "],
+  [/^fastEthernet\s*/i, "Fa "],
+  [/^managementEthernet\s*/i, "Ma "],
+];
+const shortPort = (name) => {
+  const n = String(name ?? "");
+  for (const [re, short] of SHORT_PORT) if (re.test(n)) return n.replace(re, short).trim();
+  return n;
+};
+const clip = (text, max) => {
+  const t = String(text ?? "");
+  return t.length > max ? `${t.slice(0, max - 1)}\u2026` : t;
+};
+const panelLabel = (p) =>
+  /^wan/i.test(p.n) ? p.n.toUpperCase() : /^wan$/i.test(p.a || "") ? "WAN" : clip(shortPort(p.n), 9);
+// QSFP / SFP28 / SFP+ cages: flagged by the device, or obvious from name / speed
+const isCagePort = (p) =>
+  !!p.f ||
+  (/^(hu|fi|fo|tf|te)\s?\d/i.test(shortPort(p.n)) && !/base-?t/i.test(p.a || "")) ||
+  (p.spd || 0) >= 25000;
 
 const isOffline = (state) =>
   !state || state.state === "unavailable" || !!(state.attributes.conn && state.attributes.conn.online === false);
@@ -586,6 +614,12 @@ class BackplaneCard extends HTMLElement {
     if (eth.some((p) => p.f)) {
       return { copper: eth.filter((p) => !p.f), fiber: eth.filter((p) => p.f) };
     }
+    const cages = eth.filter(isCagePort);
+    if (cages.length && item.sfp_ports == null && this._config.sfp_ports == null) {
+      // mostly cages (spine / ToR switch): keep the port order, draw each as a cage
+      if (cages.length * 2 >= eth.length) return { copper: eth, fiber: [] };
+      return { copper: eth.filter((p) => !isCagePort(p)), fiber: cages };
+    }
     let sfp = item.sfp_ports ?? this._config.sfp_ports;
     if (sfp == null) sfp = eth.length === 28 || eth.length === 52 ? 4 : 0;
     sfp = Math.max(0, Math.min(sfp, eth.length));
@@ -619,9 +653,11 @@ class BackplaneCard extends HTMLElement {
       ["FAN", ledColor("fan")],
       ["PoE", poe ? (poe.on ? "#ffb300" : "#555") : null],
     ].filter((led) => led[1]);
-    const brandBlock = width - x0 > 80
+    // only when the top bank reserves room for an SFP group (otherwise it would cover ports)
+    const hasFiber = this._layout(item, eth, sys.layout === "row").fiber.length > 0;
+    const brandBlock = hasFiber && width - x0 > 80
       ? `${item.logo ? `<image href="${esc(item.logo)}" x="${x0}" y="18" width="100" height="38" preserveAspectRatio="xMinYMid meet"/>` : wordmark(sys.manufacturer, x0, 22, width - x0 - 22)}
-        <text x="${x0}" y="${item.logo ? 70 : 62}" fill="#e0e0e0" font-size="11">${esc(sys.model || "")}</text>
+        <text x="${x0}" y="${item.logo ? 70 : 62}" fill="#e0e0e0" font-size="11">${esc(clip(sys.model, 18))}</text>
         ${leds
           .map(
             ([label, color], i) =>
@@ -685,9 +721,9 @@ class BackplaneCard extends HTMLElement {
       ? ""
       : logo
       ? `<image href="${esc(logo)}" x="26" y="12" width="112" height="44" preserveAspectRatio="xMinYMid meet"/>
-      <text x="26" y="72" fill="#e0e0e0" font-size="12">${esc(sys.model || "")}</text>`
+      <text x="26" y="72" fill="#e0e0e0" font-size="12">${esc(clip(sys.model, 19))}</text>`
       : `${wordmark(sys.manufacturer, 26, 14, 130)}
-      <text x="26" y="57" fill="#e0e0e0" font-size="12">${esc(sys.model || "")}</text>
+      <text x="26" y="57" fill="#e0e0e0" font-size="12">${esc(clip(sys.model, 19))}</text>
       <text x="26" y="${height - 16}" fill="rgba(255,215,0,0.45)" font-size="9" letter-spacing="2">BACKPLANE</text>`;
     const defs = `
       <defs>
@@ -807,7 +843,7 @@ class BackplaneCard extends HTMLElement {
       const col = single ? k : Math.floor(k / 2);
       const bottom = single ? false : k % 2 === 1;
       const x = LEFT + col * PITCH + Math.floor(col / GROUP) * GROUP_GAP + pastWan;
-      parts.push(place(port, x, bottom ? ROW2 : TOP, bottom, !!port.f));
+      parts.push(place(port, x, bottom ? ROW2 : TOP, bottom, isCagePort(port)));
       if (single && isWanPort(port)) pastWan = wanGap;
     });
     fiber.forEach((port, k) => {
@@ -891,7 +927,7 @@ class BackplaneCard extends HTMLElement {
     return `<div class="list" style="margin-top:6px">${powered
       .map(
         (p) => `<div class="li" data-port="${p.i}" data-entity="${esc(item.entity)}">
-          <span class="p">${esc(p.n)}</span>
+          <span class="p" title="${esc(p.n)}">${esc(shortPort(p.n))}</span>
           <span class="n">${esc((p.nb && p.nb.name) || p.a || "powered device")}</span>
           <span class="r">${p.pw != null ? `${esc(p.pw)} W` : "on"}</span></div>`,
       )
@@ -908,7 +944,7 @@ class BackplaneCard extends HTMLElement {
       ? withNb
           .map(
             (p) => `<div class="li" data-port="${p.i}" data-entity="${esc(item.entity)}">
-              <span class="p">${esc(p.n)}</span>
+              <span class="p" title="${esc(p.n)}">${esc(shortPort(p.n))}</span>
               <span class="n">${esc(p.nb ? p.nb.name || p.nb.descr || "unknown" : [...new Set(p.mac.map(macName).filter(Boolean))].join(", "))}</span>
               <span class="r">${esc(p.nb ? p.nb.port || "LLDP" : (p.mac.find((m) => m.ip) || {}).ip || "MAC")}</span></div>`,
           )
@@ -918,7 +954,7 @@ class BackplaneCard extends HTMLElement {
       ? busiest
           .map(
             (p) => `<div class="li" data-port="${p.i}" data-entity="${esc(item.entity)}">
-              <span class="p">${esc(p.n)}</span>
+              <span class="p" title="${esc(p.n)}">${esc(shortPort(p.n))}</span>
               <span class="n">${esc(portLabel(p) || speedLabel(p.spd))}</span>
               <span class="r">&darr;${esc(fmtRate(p.in))} &uarr;${esc(fmtRate(p.out))}</span></div>`,
           )
