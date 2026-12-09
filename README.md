@@ -65,9 +65,22 @@
 - **Automations** - `backplane_port_event` on link up/down and speed change, optional link entity per port
 - **UI setup and reconfigure** - add a device with IP and community or v3 user; change connection settings later without deleting it; diagnostics download with secrets redacted
 
-Tested with HP J9773A 2530-24G-PoEP (YA.16.11) and an OpenWrt router (Xiaomi AX3000T, net-snmp). Any device with IF-MIB works; PoE, LLDP and Q-BRIDGE data are used when the device provides them.
-
 - **Routers / OpenWrt** - bridges, Wi-Fi, VPN and VLAN sub-interfaces are hidden automatically, the WAN port is highlighted and small devices get a single-row panel. CPU and uptime come from HOST-RESOURCES-MIB, so restarting `snmpd` is not mistaken for a reboot.
+
+## Tested devices
+
+Any device with IF-MIB works. PoE, LLDP, Q-BRIDGE, ENTITY and vendor data are used when the device provides them. These models have been running with Backplane, thanks to everyone who tested and reported back:
+
+| Device | Firmware | Verified | Tested by |
+|---|---|---|---|
+| HP / Aruba 2530-24G-PoE+ (J9773A) | ArubaOS-Switch YA.16.11 | ports, PoE budget and per-port watts, PoE restart, LLDP, trunks, VLANs, MAC table, SFP optics, PSU/fan | [@mb26-dev](https://github.com/mb26-dev) |
+| MikroTik CRS317-1G-16S+ | RouterOS | ports, SFP+ optics (temperature, TX/RX power) | [@BluThunder2k](https://github.com/BluThunder2k) ([#2](https://github.com/mb26-dev/ha-backplane/pull/2)) |
+| MikroTik CSS106-5G-1S | SwOS 2.19 | ports, SFP cage, speed colours | [@feherneoh](https://github.com/feherneoh) ([#1](https://github.com/mb26-dev/ha-backplane/issues/1)) |
+| Dell Networking S6000 | Dell OS 9.14 | 40G / 10G ports, QSFP+ cages, breakout ports, CLI-style port names | [@feherneoh](https://github.com/feherneoh) ([#1](https://github.com/mb26-dev/ha-backplane/issues/1)) |
+| Xiaomi AX3000T | OpenWrt 25 (net-snmp) | ports, WAN, LLDP neighbours via `lldp-snmp`, CPU / uptime | [@mb26-dev](https://github.com/mb26-dev) |
+| GL.iNet Flint 4 (GL-BE14000) | GL firmware 4.9 (OpenWrt 21.02) | all 10 ports incl. 2.5G and SFP+ via `bp-ports`, LLDP neighbours | [@mb26-dev](https://github.com/mb26-dev) |
+
+**Your device is missing or something looks off?** Open a [device support request](https://github.com/mb26-dev/ha-backplane/issues/new?template=device_support.yml). The form lists the exact `snmpwalk` commands, so you don't have to guess what is needed. Every device that works gets added here with your name.
 
 
 ## Installation
