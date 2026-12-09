@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.6"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.7"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -77,6 +77,7 @@ Any device with IF-MIB works. PoE, LLDP, Q-BRIDGE, ENTITY and vendor data are us
 | MikroTik CRS317-1G-16S+ | RouterOS | ports, SFP+ optics (temperature, TX/RX power) | [@BluThunder2k](https://github.com/BluThunder2k) ([#2](https://github.com/mb26-dev/ha-backplane/pull/2)) |
 | MikroTik CSS106-5G-1S | SwOS 2.19 | ports, SFP cage, speed colours | [@feherneoh](https://github.com/feherneoh) ([#1](https://github.com/mb26-dev/ha-backplane/issues/1)) |
 | Dell Networking S6000 | Dell OS 9.14 | 40G / 10G ports, QSFP+ cages, breakout ports, CLI-style port names | [@feherneoh](https://github.com/feherneoh) ([#1](https://github.com/mb26-dev/ha-backplane/issues/1)) |
+| Ubiquiti EdgeSwitch 48 500W (ES-48-500W) | EdgeSwitch 1.12.0 | ports, SFP+ / SFP cages, LLDP neighbours, VLANs, trunks (PoE is not exposed over SNMP by this firmware) | [@gouthamravee](https://github.com/gouthamravee) ([#4](https://github.com/mb26-dev/ha-backplane/issues/4)) |
 | Xiaomi AX3000T | OpenWrt 25 (net-snmp) | ports, WAN, LLDP neighbours via `lldp-snmp`, CPU / uptime | [@mb26-dev](https://github.com/mb26-dev) |
 | GL.iNet Flint 4 (GL-BE14000) | GL firmware 4.9 (OpenWrt 21.02) | all 10 ports incl. 2.5G and SFP+ via `bp-ports`, LLDP neighbours | [@mb26-dev](https://github.com/mb26-dev) |
 
