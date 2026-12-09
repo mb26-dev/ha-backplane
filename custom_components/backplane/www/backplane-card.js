@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.9.7";
+const BP_VERSION = "0.9.8";
 
 const SPEED_COLORS = [
   [100000, "#f5f5f5", "100G"],
@@ -526,6 +526,7 @@ class BackplaneCard extends HTMLElement {
       a.health ? `<span class="chip ${a.health.grade === "critical" ? "bad" : ""}">Health <b style="color:${GRADE_COLORS[a.health.grade]}">${esc(a.health.score)}</b></span>` : "",
       ...badSensors.map((s) => `<span class="chip bad">${esc(s.name)}: ${esc(s.status)}</span>`),
       conn.outages_24h ? `<span class="chip ${conn.down_24h >= 300 ? "bad" : ""}">Outages 24 h <b>${esc(conn.outages_24h)}</b></span>` : "",
+      conn.path_drops_24h ? `<span class="chip" title="The device kept running (uptime unchanged), only the network path to it dropped">Path drops 24 h <b>${esc(conn.path_drops_24h)}</b></span>` : "",
       vlanChip,
     ].join("");
 

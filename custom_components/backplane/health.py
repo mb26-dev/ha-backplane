@@ -84,6 +84,16 @@ def evaluate(data: dict[str, Any]) -> dict[str, Any]:
         level = WARNING if down >= OUTAGE_WARN_S else INFO
         plural = "outage" if count == 1 else "outages"
         findings.append(_finding(level, "outage", f"{count} {plural} in the last 24 h ({fmt_duration(down)} not reachable)"))
+    if conn.get("online") is not False and conn.get("path_drops_24h"):
+        count = conn["path_drops_24h"]
+        plural = "time" if count == 1 else "times"
+        findings.append(
+            _finding(
+                INFO,
+                "path_drop",
+                f"Network path dropped {count} {plural} in the last 24 h ({fmt_duration(conn.get('path_down_24h', 0))}), device kept running",
+            )
+        )
 
     uptime = system.get("uptime")
     if isinstance(uptime, (int, float)) and uptime < REBOOT_INFO_S and conn.get("online") is not False:
@@ -141,7 +151,8 @@ def evaluate(data: dict[str, Any]) -> dict[str, Any]:
             findings.append(_finding(INFO, "slow_link", f"Port {name} linked at 10 Mbit", name))
 
     findings.sort(key=lambda f: (_ORDER[f["level"]], f.get("port", "")))
-    score = 100 - sum(_PENALTY[f["level"]] for f in findings)
+    # a dropped network path says nothing about the device itself
+    score = 100 - sum(_PENALTY[f["level"]] for f in findings if f.get("code") != "path_drop")
     score = max(0, min(100, score))
     if any(f["level"] == CRITICAL for f in findings):
         grade = "critical"
@@ -220,6 +231,9 @@ def render_report(devices: list[dict[str, Any]]) -> tuple[str, str]:
         elif conn.get("outages_24h"):
             reach_cell = f'<b style="color:#ffb300;">{conn["outages_24h"]}&times; &middot; {esc(fmt_duration(conn.get("down_24h", 0)))}</b>'
             text_lines.append(f"  outages 24 h: {conn['outages_24h']} ({fmt_duration(conn.get('down_24h', 0))})")
+        elif conn.get("path_drops_24h"):
+            reach_cell = f'<b style="color:#69f0ae;">none</b><br><span style="color:#9e9e9e;">path drops: {conn["path_drops_24h"]}&times; &middot; {esc(fmt_duration(conn.get("path_down_24h", 0)))}</span>'
+            text_lines.append(f"  network path drops 24 h: {conn['path_drops_24h']} ({fmt_duration(conn.get('path_down_24h', 0))}), device kept running")
         else:
             reach_cell = '<b style="color:#69f0ae;">none</b>'
         blocks.append(

@@ -59,7 +59,7 @@ def test_reachability_outage_cycle():
     snap = r.snapshot(1200)
     assert snap["online"] is True
     assert snap["last_seen"] == 1200
-    assert snap["outages"] == [[1030, 1200]]
+    assert snap["outages"] == [[1030, 1200, None]]
     assert snap["down_24h"] == 170
 
 
@@ -73,7 +73,7 @@ def test_reachability_prunes_after_24h_and_restores():
     stored = {"last_seen": 500.0, "outages": [[400.0, None]]}
     restored = reach.Reachability()
     restored.restore(stored, 600.0)
-    assert restored.outages == [[400.0, 500.0]]
+    assert restored.outages == [[400.0, 500.0, None]]
 
 
 def test_new_macs_only_on_edge_ports():

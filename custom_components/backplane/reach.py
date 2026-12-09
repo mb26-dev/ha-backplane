@@ -7,31 +7,53 @@ from typing import Any
 from .const import MAX_KNOWN_MACS, OUTAGE_WINDOW_S
 
 
+# an outage counts as a network-path drop when the device booted at least this
+# long before the outage started (sysUpTime kept counting through it)
+BOOT_SLACK_S = 60
+PATH = "path"
+DOWN = "down"
+
+
 class Reachability:
-    """Tracks whether a device answers SNMP and its outages in the last 24 h."""
+    """Tracks whether a device answers SNMP and its outages in the last 24 h.
+
+    Each outage is ``[start, end, kind]``. When the device answers again, its
+    boot time tells what happened: if it booted before the outage started, the
+    device kept running and only the network path to it dropped (``path``),
+    otherwise it restarted or lost power (``down``). Only ``down`` outages count
+    as outages of the device; path drops are reported separately.
+    """
 
     def __init__(self) -> None:
         self.online: bool | None = None
         self.last_seen: float | None = None
         self.since: float | None = None
-        self.outages: list[list[float | None]] = []
+        self.outages: list[list[Any]] = []
 
-    def ok(self, now: float) -> None:
-        """A poll succeeded."""
+    def ok(self, now: float, boot_ts: float | None = None) -> None:
+        """A poll succeeded. ``boot_ts`` is the device boot time from sysUpTime."""
         if self.online is False and self.outages and self.outages[-1][1] is None:
             self.outages[-1][1] = now
+        if boot_ts is not None:
+            self.classify(boot_ts)
         if self.online is not True:
             self.since = now
         self.online = True
         self.last_seen = now
         self._prune(now)
 
+    def classify(self, boot_ts: float) -> None:
+        """Mark closed, unclassified outages as path drops or device downtime."""
+        for outage in self.outages:
+            if outage[1] is None or outage[2] is not None:
+                continue
+            outage[2] = PATH if boot_ts <= outage[0] - BOOT_SLACK_S else DOWN
+
     def fail(self, now: float) -> None:
         """A poll failed (timeout, network or SNMP error)."""
         if self.online is not False:
-            start = now
-            self.outages.append([start, None])
-            self.since = start
+            self.outages.append([now, None, None])
+            self.since = now
         self.online = False
         self._prune(now)
 
@@ -42,19 +64,28 @@ class Reachability:
     def snapshot(self, now: float) -> dict[str, Any]:
         """State for the card, the entities and the health evaluation."""
         cutoff = now - OUTAGE_WINDOW_S
-        down = 0.0
-        for start, end in self.outages:
-            down += (end if end is not None else now) - max(start, cutoff)
+        down = path = 0.0
+        n_down = n_path = 0
+        for start, end, kind in self.outages:
+            length = (end if end is not None else now) - max(start, cutoff)
+            if kind == PATH:
+                n_path += 1
+                path += length
+            else:
+                n_down += 1
+                down += length
         return {
             "online": self.online is not False,
             "last_seen": int(self.last_seen) if self.last_seen else None,
             "since": int(self.since) if self.since else None,
-            "outages_24h": len(self.outages),
+            "outages_24h": n_down,
             "down_24h": int(max(0.0, down)),
+            "path_drops_24h": n_path,
+            "path_down_24h": int(max(0.0, path)),
             "down_now": int(now - self.since) if self.online is False and self.since else 0,
             "outages": [
-                [int(start), int(end) if end is not None else None]
-                for start, end in self.outages[-10:]
+                [int(start), int(end) if end is not None else None, kind]
+                for start, end, kind in self.outages[-10:]
             ],
         }
 
@@ -67,10 +98,11 @@ class Reachability:
         self.last_seen = stored.get("last_seen")
         outages = []
         for item in stored.get("outages") or []:
-            if isinstance(item, list) and len(item) == 2:
-                start, end = item
+            if isinstance(item, list) and len(item) in (2, 3):
+                start, end = item[0], item[1]
+                kind = item[2] if len(item) == 3 and item[2] in (PATH, DOWN) else None
                 # an outage still open at shutdown ends at the last stored contact
-                outages.append([start, end if end is not None else (self.last_seen or start)])
+                outages.append([start, end if end is not None else (self.last_seen or start), kind])
         self.outages = outages
         self._prune(now)
 

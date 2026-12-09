@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.7"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.8"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -57,7 +57,7 @@
 - **Traffic chart** - last 60 minutes of switched traffic, seeded from the recorder
 - **Port details** - tap a port: speed, in/out, utilisation, errors, VLAN, PoE, trunk, neighbour
 - **VLAN view** - one tap colours every port by its VLAN (PVID), tagged VLANs appear as dots, the legend shows the VLAN names (Q-BRIDGE-MIB, trunk members inherit the VLANs of their trunk)
-- **Reachability** - a connectivity entity per device with last contact and the outages of the last 24 h; when a device stops answering the card shows a clear OFFLINE panel over the last known state and the health report lists every outage
+- **Reachability** - a connectivity entity per device with last contact and the outages of the last 24 h. Backplane checks the uptime when a device answers again: if it kept running, the gap is counted as a network path drop (VPN, WAN, routing) and not as an outage of the device. When a device stops answering the card shows a clear OFFLINE panel over the last known state and the health report lists every outage
 - **New device alerts** - `backplane_new_device` fires when an unknown MAC address shows up on an edge port (port, MAC, vendor, IP, Home Assistant name); uplinks and trunks are ignored, known addresses survive restarts, can be switched off in the options
 - **Phone friendly** - one chassis with stacked port banks on narrow screens
 - **Vendor badges** - 30+ vendors detected automatically, own logos per device possible
@@ -175,7 +175,7 @@ Options: polling interval (default 30 s, 10-600 s), port events on/off, new devi
 | `sensor.<switch>_poe_power` / `_poe_budget` | PoE consumption and budget |
 | `sensor.<switch>_last_boot` | Boot time |
 | `sensor.<switch>_health` | Health score 0-100, attributes `grade`, `findings` |
-| `binary_sensor.<switch>_connectivity` | On while the device answers SNMP; attributes `last_seen`, `since`, `outages_24h`, `downtime_24h_min`, `outages` |
+| `binary_sensor.<switch>_connectivity` | On while the device answers SNMP; attributes `last_seen`, `since`, `outages_24h`, `downtime_24h_min`, `path_drops_24h`, `path_downtime_24h_min`, `outages` (each with `type`: `down` = device restarted, `path` = device kept running, only the network path dropped) |
 | `binary_sensor.<switch>_health_problem` | On when there is a warning or critical finding |
 | `binary_sensor.<switch>_power_supply` / `_fan` | Hardware problem (HP/Aruba) |
 | `binary_sensor.<switch>_port_<n>_link` | Link state per port with speed, traffic, devices (disabled by default) |

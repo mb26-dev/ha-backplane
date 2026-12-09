@@ -1147,7 +1147,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             },
             "ts": int(now),
         }
-        self.reach.ok(now)
+        self.reach.ok(now, self._boot_ts)
         data["conn"] = self.reach.snapshot(now)
         data["health"] = evaluate(data)
         self._vol_store.async_delay_save(self._vol_data, 120)

@@ -69,8 +69,11 @@ class BackplaneConnectivitySensor(BackplaneEntity, BinarySensorEntity):
             "since": _iso(snap["since"]),
             "outages_24h": snap["outages_24h"],
             "downtime_24h_min": round(snap["down_24h"] / 60, 1),
+            "path_drops_24h": snap["path_drops_24h"],
+            "path_downtime_24h_min": round(snap["path_down_24h"] / 60, 1),
             "outages": [
-                {"start": _iso(start), "end": _iso(end)} for start, end in snap["outages"]
+                {"start": _iso(start), "end": _iso(end), "type": kind or "open"}
+                for start, end, kind in snap["outages"]
             ],
         }
 
