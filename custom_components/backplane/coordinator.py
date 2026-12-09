@@ -88,7 +88,12 @@ from .const import (
     LLDP_REM_CAP_ENABLED,
     LLDP_REM_MAN_ADDR_IF,
     LLDP_REM_PORT_DESC,
+    LLDP_REM_CHASSIS_ID,
+    LLDP_REM_CHASSIS_SUBTYPE,
     LLDP_REM_PORT_ID,
+    ENT_CLASS_MODULE,
+    ENT_PHYS_CLASS,
+    ENT_PHYS_DESCR,
     LLDP_REM_SYS_DESC,
     LLDP_REM_SYS_NAME,
     MIKROTIK_OPTICAL,
@@ -107,6 +112,8 @@ from .config_flow import build_client
 from .health import evaluate
 from .mibs import (
     MikrotikOptic,
+    lldp_chassis_name,
+    module_port_layout,
     lldp_ipv4,
     lldp_is_switch,
     lldp_suggestable,
@@ -339,6 +346,27 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             values[IF_IN_ERRORS + (index,)] = 0
             values[IF_OUT_ERRORS + (index,)] = 0
 
+    async def _detect_cages(self, info: StaticInfo) -> None:
+        """Mark SFP/SFP+ cages that a line card describes ("48 GE + 2 XE + 2 GE")."""
+        try:
+            classes = await self.client.walk(ENT_PHYS_CLASS)
+            modules = [k for k, v in classes.items() if v == ENT_CLASS_MODULE]
+            if not modules:
+                return
+            descrs = await self.client.walk(ENT_PHYS_DESCR)
+        except SnmpError:
+            return
+        eth = sorted(i for i, p in info.ports.items() if p["kind"] == "eth")
+        for key in modules:
+            layout = module_port_layout(_text(descrs.get(key)))
+            if not layout:
+                continue
+            copper, extra = layout
+            if copper + extra != len(eth):
+                continue
+            info.ext_sfp.update(eth[copper:])
+            return
+
     async def _read_port_script(self) -> list[dict[str, Any]]:
         lines = await self.client.walk(extend_oid(NS_EXTEND_OUT_LINE, PORTS_EXTEND_NAME))
         return parse_port_lines([_text(v) for _, v in sorted(lines.items())])
@@ -464,6 +492,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
 
         await self._apply_port_script(info, names, aliases, types)
+        if not info.ext_order:
+            await self._detect_cages(info)
 
         # trunk membership via ifStackTable (higher = trunk, lower = member)
         stack = await client.walk(IF_STACK_STATUS)
@@ -510,6 +540,11 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         rem_pdesc = await client.walk(LLDP_REM_PORT_DESC)
         rem_desc = await client.walk(LLDP_REM_SYS_DESC)
         rem_caps = await client.walk(LLDP_REM_CAP_ENABLED)
+        try:
+            rem_chassis = await client.walk(LLDP_REM_CHASSIS_ID)
+            rem_ctype = await client.walk(LLDP_REM_CHASSIS_SUBTYPE)
+        except SnmpError:
+            rem_chassis, rem_ctype = {}, {}
         rem_addr: dict[tuple[int, ...], str] = {}
         for suffix in await client.walk(LLDP_REM_MAN_ADDR_IF):
             ip = lldp_ipv4(suffix)
@@ -523,7 +558,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if if_index not in info.ports:
                 continue
             info.neighbors[if_index] = {
-                "name": _printable(rem_name.get(suffix)),
+                "name": _printable(rem_name.get(suffix))
+                or lldp_chassis_name(rem_ctype.get(suffix), rem_chassis.get(suffix)),
                 "port": _printable(rem_pdesc.get(suffix))
                 or _printable(rem_port.get(suffix)),
                 "descr": _text(rem_desc.get(suffix))[:120],

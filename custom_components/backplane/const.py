@@ -93,7 +93,13 @@ IP_NET_TO_MEDIA_PHYS = (1, 3, 6, 1, 2, 1, 4, 22, 1, 2)
 
 # ---- LLDP-MIB
 LLDP_LOC_PORT_ID = (1, 0, 8802, 1, 1, 2, 1, 3, 7, 1, 3)
+LLDP_REM_CHASSIS_SUBTYPE = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 4)
+LLDP_REM_CHASSIS_ID = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 5)
 LLDP_REM_PORT_ID = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 7)
+# ENTITY-MIB: module descriptions reveal how many front ports are cages
+ENT_PHYS_DESCR = (1, 3, 6, 1, 2, 1, 47, 1, 1, 1, 1, 2)
+ENT_PHYS_CLASS = (1, 3, 6, 1, 2, 1, 47, 1, 1, 1, 1, 5)
+ENT_CLASS_MODULE = 9
 LLDP_REM_PORT_DESC = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 8)
 LLDP_REM_SYS_NAME = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 9)
 LLDP_REM_SYS_DESC = (1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 10)

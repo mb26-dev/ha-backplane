@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -220,3 +221,33 @@ def parse_port_lines(lines: list[str]) -> list[dict[str, Any]]:
 def extend_oid(base: tuple[int, ...], name: str) -> tuple[int, ...]:
     """OID prefix of an nsExtend table row for ``name`` (length-prefixed ASCII)."""
     return base + (len(name),) + tuple(name.encode("ascii"))
+
+
+_MODULE_HEAD = re.compile(r"\b(\d+)\s*(?:x\s*)?(?:GE|GbE|Gig\w*)\b(?:\s*PoE\+?)?\s*\+(.+)$", re.I)
+_MODULE_EXTRA = re.compile(r"(\d+)\s*(?:x\s*)?(?:XE|XG|GE|GbE|SFP\+?|SFP28|10G|25G|40G)\b", re.I)
+
+
+def module_port_layout(descr: str) -> tuple[int, int] | None:
+    """Copper and cage count from a line-card description.
+
+    Broadcom FASTPATH based switches (Ubiquiti EdgeSwitch, Netgear, ...) describe
+    the front panel as "48 GE POE + 2 XE + 2 GE": the ports after the copper
+    block are SFP / SFP+ cages.
+    """
+    match = _MODULE_HEAD.search(descr or "")
+    if not match:
+        return None
+    extra = sum(int(n) for n in _MODULE_EXTRA.findall(match.group(2)))
+    if not extra:
+        return None
+    return int(match.group(1)), extra
+
+
+def lldp_chassis_name(subtype: Any, chassis: Any) -> str:
+    """Use a locally assigned chassis ID (Windows LLDP: the hostname) as name."""
+    if subtype != 7 or not isinstance(chassis, (bytes, str)):
+        return ""
+    raw = chassis.encode() if isinstance(chassis, str) else chassis
+    if not raw or not all(32 <= b < 127 for b in raw):
+        return ""
+    return raw.decode("ascii").strip()
