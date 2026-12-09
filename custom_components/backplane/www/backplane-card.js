@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.9.8";
+const BP_VERSION = "0.9.9";
 
 const SPEED_COLORS = [
   [100000, "#f5f5f5", "100G"],
@@ -140,30 +140,112 @@ const blinkDuration = (bps) => {
   return Math.max(0.09, Math.min(1.2, d)).toFixed(2);
 };
 
+// ------------------------------------------------------------ appearance
+
+// Presets for the card frame. Every value can be overridden per card (YAML or
+// the visual editor) or for all cards through theme variables --backplane-*.
+const PRESETS = {
+  gold: {
+    accent: "#ffd700",
+    background: "rgba(255,255,255,0.05)",
+    border_color: "color-mix(in srgb, var(--_bp-a) 55%, transparent)",
+    border_width: "1px",
+    border_radius: "16px",
+    glow: "normal",
+    chassis: "#262626",
+  },
+  theme: {
+    accent: "var(--primary-color, #03a9f4)",
+    background: "var(--ha-card-background, var(--card-background-color, #1c1c1c))",
+    border_color: "var(--ha-card-border-color, var(--divider-color, rgba(255,255,255,0.12)))",
+    border_width: "var(--ha-card-border-width, 1px)",
+    border_radius: "var(--ha-card-border-radius, 12px)",
+    glow: "theme",
+    chassis: "#262626",
+  },
+  minimal: {
+    accent: "var(--primary-color, #03a9f4)",
+    background: "transparent",
+    border_color: "transparent",
+    border_width: "0px",
+    border_radius: "var(--ha-card-border-radius, 12px)",
+    glow: "none",
+    chassis: "#262626",
+  },
+};
+// blur / spread in px and strength of the glow colour
+const GLOWS = { soft: [8, 0, 60], normal: [12, 2, 100], strong: [22, 5, 100] };
+
+// Only plain CSS values are accepted (colours, var(), color-mix(), lengths):
+// nothing that could close the declaration or the style attribute.
+const cssValue = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) return `${value}px`;
+  if (Array.isArray(value) && value.length === 3 && value.every((n) => Number.isFinite(Number(n)))) {
+    return `rgb(${value.map((n) => Math.max(0, Math.min(255, Math.round(Number(n))))).join(",")})`;
+  }
+  const text = String(value).trim();
+  if (!text || text.length > 120 || !/^[#\w\s.,%()+\-/]+$/.test(text)) return null;
+  return text;
+};
+const px = (value) => {
+  const n = Number(value);
+  return value !== "" && value !== null && value !== undefined && Number.isFinite(n) ? `${Math.max(0, Math.min(60, n))}px` : null;
+};
+
+function appearanceVars(config) {
+  const preset = PRESETS[config.style] || PRESETS.gold;
+  const pick = (key, themeVar, fallback) => cssValue(config[key]) || `var(--backplane-${themeVar}, ${fallback})`;
+  const vars = {
+    "--_bp-a": pick("accent_color", "accent-color", preset.accent),
+    "--_bp-bg": pick("background", "background", preset.background),
+    "--_bp-bc": pick("border_color", "border-color", preset.border_color),
+    "--_bp-bw": px(config.border_width) || `var(--backplane-border-width, ${preset.border_width})`,
+    "--_bp-r": px(config.border_radius) || `var(--backplane-border-radius, ${preset.border_radius})`,
+    "--_bp-ch": pick("chassis_color", "chassis-color", preset.chassis),
+  };
+  let glow = config.glow === false ? "none" : config.glow === true ? "normal" : config.glow || preset.glow;
+  const custom = config.glow_blur != null || config.glow_spread != null || config.glow_color;
+  if (custom && (glow === "none" || glow === "theme")) glow = "normal";
+  let shadow;
+  if (glow === "none") shadow = "none";
+  else if (glow === "theme") shadow = "var(--ha-card-box-shadow, none)";
+  else {
+    const [blur, spread, strength] = GLOWS[glow] || GLOWS.normal;
+    const color = cssValue(config.glow_color) || (strength >= 100 ? "var(--_bp-a)" : `color-mix(in srgb, var(--_bp-a) ${strength}%, transparent)`);
+    shadow = `0 0 ${px(config.glow_blur) || `${blur}px`} ${px(config.glow_spread) || `${spread}px`} ${color}`;
+  }
+  vars["--_bp-glow"] = config.glow == null && !custom ? `var(--backplane-box-shadow, ${shadow})` : shadow;
+  return Object.entries(vars)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(";");
+}
+
 const STYLE = `
   :host { display: block; }
   ha-card {
-    background: rgba(255,255,255,0.05);
-    border: 1px solid rgba(255,215,0,0.55);
-    box-shadow: 0px 0px 12px 2px rgba(255,215,0,1);
-    border-radius: 16px;
+    display: block;
+    background: var(--_bp-bg);
+    border: var(--_bp-bw) solid var(--_bp-bc);
+    box-shadow: var(--_bp-glow);
+    border-radius: var(--_bp-r);
     padding: 12px 14px 14px;
     color: var(--primary-text-color, #eee);
     font-family: var(--primary-font-family, sans-serif);
     overflow: hidden;
   }
-  .sw + .sw { margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(255,215,0,0.25); }
+  .sw + .sw { margin-top: 18px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--_bp-a) 25%, transparent); }
   .hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: space-between; }
   .ttl { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 200px; }
   .hlogo { height: 22px; width: auto; max-width: 70px; object-fit: contain; flex: 0 0 auto; }
-  .ttl ha-icon { flex: 0 0 22px; --mdc-icon-size: 22px; color: #ffd700; }
-  .name { font-size: 16px; font-weight: 600; color: #ffd700; letter-spacing: .3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ttl ha-icon { flex: 0 0 22px; --mdc-icon-size: 22px; color: var(--_bp-a); }
+  .name { font-size: 16px; font-weight: 600; color: var(--_bp-a); letter-spacing: .3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { font-size: 11px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .state { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; background: #69f0ae; box-shadow: 0 0 8px #69f0ae; }
   .state.off { background: #ff5252; box-shadow: 0 0 8px #ff5252; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-  .chip { font-size: 11px; padding: 3px 8px; border-radius: 10px; background: rgba(255,215,0,0.08); border: 1px solid rgba(255,215,0,0.25); white-space: nowrap; }
-  .chip b { color: #ffd700; font-weight: 600; }
+  .chip { font-size: 11px; padding: 3px 8px; border-radius: 10px; background: color-mix(in srgb, var(--_bp-a) 8%, transparent); border: 1px solid color-mix(in srgb, var(--_bp-a) 25%, transparent); white-space: nowrap; }
+  .chip b { color: var(--_bp-a); font-weight: 600; }
   .chip.bad { background: rgba(255,82,82,0.15); border-color: #ff5252; color: #ff8a80; }
   .panel { margin-top: 10px; }
   .panel svg { width: 100%; max-width: 1120px; height: auto; display: block; margin: 0 auto; }
@@ -176,25 +258,25 @@ const STYLE = `
   .act.on { animation: bp-blink var(--d, .6s) steps(2, jump-none) infinite; }
   @keyframes bp-blink { 0% { opacity: 1; } 50% { opacity: .12; } 100% { opacity: 1; } }
   @keyframes bp-flow { to { stroke-dashoffset: -32; } }
-  .topo { margin-bottom: 14px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,215,0,0.25); }
+  .topo { margin-bottom: 14px; padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, var(--_bp-a) 25%, transparent); }
   .devs { display: grid; gap: 3px; margin-top: 8px; }
   .poebolt { filter: drop-shadow(0 0 3px #ffb300); }
   .sel .body { stroke: #ffffff !important; stroke-width: 2.6; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
-  .box { flex: 1 1 220px; min-width: 0; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,215,0,0.18); border-radius: 12px; padding: 8px 10px 10px; }
-  .box h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: rgba(255,215,0,0.85); display: flex; justify-content: space-between; gap: 8px; }
+  .box { flex: 1 1 220px; min-width: 0; background: color-mix(in srgb, var(--primary-text-color, #eee) 5%, transparent); border: 1px solid color-mix(in srgb, var(--_bp-a) 18%, transparent); border-radius: 12px; padding: 8px 10px 10px; }
+  .box h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: color-mix(in srgb, var(--_bp-a) 85%, transparent); display: flex; justify-content: space-between; gap: 8px; }
   .box h4 span { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--primary-text-color, #eee); opacity: .85; white-space: nowrap; }
   .spark { width: 100%; height: 64px; display: block; }
-  .bar { height: 10px; border-radius: 6px; background: rgba(255,255,255,0.08); overflow: hidden; }
-  .bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #ffb300, #ffd700); box-shadow: 0 0 8px rgba(255,215,0,.6); }
+  .bar { height: 10px; border-radius: 6px; background: color-mix(in srgb, var(--primary-text-color, #eee) 10%, transparent); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, color-mix(in srgb, var(--_bp-a) 70%, #ff8f00), var(--_bp-a)); box-shadow: 0 0 8px color-mix(in srgb, var(--_bp-a) 60%, transparent); }
   .muted { font-size: 11px; opacity: .65; margin-top: 6px; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .lg { font-size: 11px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 10px; background: rgba(255,255,255,0.05); }
+  .lg { font-size: 11px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 10px; background: color-mix(in srgb, var(--primary-text-color, #eee) 6%, transparent); }
   .lg i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: 0 0 8px; }
   .list { display: grid; gap: 4px; }
   .li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; font-size: 12px; align-items: center; cursor: pointer; padding: 3px 4px; border-radius: 6px; }
-  .li:hover { background: rgba(255,215,0,0.08); }
-  .li .p { color: #ffd700; font-weight: 600; min-width: 34px; }
+  .li:hover { background: color-mix(in srgb, var(--_bp-a) 8%, transparent); }
+  .li .p { color: var(--_bp-a); font-weight: 600; min-width: 34px; }
   .li .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .li .r { opacity: .7; font-size: 11px; white-space: nowrap; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px 10px; }
@@ -233,8 +315,8 @@ function wordmark(name, x, y, maxW) {
   const w = Math.min(maxW, Math.round(label.length * size * 0.74 + 18));
   const h = Math.round(size + 12);
   return `<g class="wordmark">
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="rgba(255,215,0,0.07)" stroke="rgba(255,215,0,0.55)" stroke-width="1"/>
-    <text x="${x + w / 2}" y="${y + h / 2 + size * 0.36}" text-anchor="middle" fill="#ffd700" font-size="${size.toFixed(1)}" font-weight="800" letter-spacing="1.2">${esc(label)}</text>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" style="fill:color-mix(in srgb, var(--_bp-a) 7%, transparent);stroke:color-mix(in srgb, var(--_bp-a) 55%, transparent)" stroke-width="1"/>
+    <text x="${x + w / 2}" y="${y + h / 2 + size * 0.36}" text-anchor="middle" style="fill:var(--_bp-a)" font-size="${size.toFixed(1)}" font-weight="800" letter-spacing="1.2">${esc(label)}</text>
   </g>`;
 }
 
@@ -406,7 +488,7 @@ class BackplaneCard extends HTMLElement {
     if (!this.shadowRoot || !this._hass) return;
     const sections = this._items.map((item) => this._renderSwitch(item)).join("");
     const topo = this._config.topology === false ? "" : this._renderTopology();
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>${topo}${sections}</ha-card>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card style="${esc(appearanceVars(this._config))}">${topo}${sections}</ha-card>`;
   }
 
   _deviceName(item) {
@@ -464,9 +546,9 @@ class BackplaneCard extends HTMLElement {
         const health = node.attrs.health;
         const color = health ? GRADE_COLORS[health.grade] : "#69f0ae";
         return `<g transform="translate(${pos[n] - 62} 30)">
-          <rect width="124" height="32" rx="10" fill="#151515" stroke="rgba(255,215,0,0.6)"/>
+          <rect width="124" height="32" rx="10" fill="#151515" style="stroke:color-mix(in srgb, var(--_bp-a) 60%, transparent)"/>
           <circle cx="14" cy="16" r="4" fill="${node.up ? color : "#ff5252"}" style="filter:drop-shadow(0 0 3px ${color})"/>
-          <text x="26" y="20" fill="#ffd700" font-size="11" font-weight="600">${esc(String(node.name).slice(0, 16))}</text>
+          <text x="26" y="20" style="fill:var(--_bp-a)" font-size="11" font-weight="600">${esc(String(node.name).slice(0, 16))}</text>
         </g>`;
       })
       .join("");
@@ -668,8 +750,8 @@ class BackplaneCard extends HTMLElement {
       : "";
     return `<svg style="max-width:${Math.round(width * 2.6)}px;margin-top:8px" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" font-family="var(--primary-font-family, sans-serif)">
       ${top.defs}
-      <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="10" fill="url(#bp-chassis)" stroke="rgba(255,215,0,0.55)" stroke-width="1.5"/>
-      <line x1="24" y1="${top.height - overlap / 2}" x2="${width - 24}" y2="${top.height - overlap / 2}" stroke="rgba(255,215,0,0.12)" stroke-dasharray="3 4"/>
+      <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="10" fill="url(#bp-chassis)" style="stroke:color-mix(in srgb, var(--_bp-a) 55%, transparent)" stroke-width="1.5"/>
+      <line x1="24" y1="${top.height - overlap / 2}" x2="${width - 24}" y2="${top.height - overlap / 2}" style="stroke:color-mix(in srgb, var(--_bp-a) 12%, transparent)" stroke-dasharray="3 4"/>
       ${screws}
       <g>${top.inner}</g>
       ${brandBlock}
@@ -725,18 +807,18 @@ class BackplaneCard extends HTMLElement {
       <text x="26" y="72" fill="#e0e0e0" font-size="12">${esc(clip(sys.model, 19))}</text>`
       : `${wordmark(sys.manufacturer, 26, 14, 130)}
       <text x="26" y="57" fill="#e0e0e0" font-size="12">${esc(clip(sys.model, 19))}</text>
-      <text x="26" y="${height - 16}" fill="rgba(255,215,0,0.45)" font-size="9" letter-spacing="2">BACKPLANE</text>`;
+      <text x="26" y="${height - 16}" style="fill:color-mix(in srgb, var(--_bp-a) 45%, transparent)" font-size="9" letter-spacing="2">BACKPLANE</text>`;
     const defs = `
       <defs>
         <linearGradient id="bp-chassis" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#262626"/><stop offset="1" stop-color="#0c0c0c"/>
+          <stop offset="0" style="stop-color:var(--_bp-ch)"/><stop offset="1" style="stop-color:color-mix(in srgb, var(--_bp-ch) 40%, #000)"/>
         </linearGradient>
         <linearGradient id="bp-jack" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stop-color="#050505"/><stop offset="1" stop-color="#1a1a1a"/>
         </linearGradient>
       </defs>`;
     if (!bare) parts.push(`${defs}
-      <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="10" fill="url(#bp-chassis)" stroke="rgba(255,215,0,0.55)" stroke-width="1.5"/>
+      <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="10" fill="url(#bp-chassis)" style="stroke:color-mix(in srgb, var(--_bp-a) 55%, transparent)" stroke-width="1.5"/>
       <circle cx="12" cy="${height / 2 - 18}" r="3.2" fill="#000" stroke="#555"/>
       <circle cx="12" cy="${height / 2 + 18}" r="3.2" fill="#000" stroke="#555"/>
       <circle cx="${width - 12}" cy="${height / 2 - 18}" r="3.2" fill="#000" stroke="#555"/>
@@ -1020,6 +1102,20 @@ class BackplaneCard extends HTMLElement {
   }
 }
 
+const APPEARANCE_KEYS = [
+  "style",
+  "glow",
+  "accent_color",
+  "background",
+  "border_color",
+  "border_width",
+  "border_radius",
+  "glow_color",
+  "glow_blur",
+  "glow_spread",
+  "chassis_color",
+];
+
 class BackplaneCardEditor extends HTMLElement {
   setConfig(config) {
     this._config = { ...config };
@@ -1035,7 +1131,23 @@ class BackplaneCardEditor extends HTMLElement {
     if (!this._form) {
       this._form = document.createElement("ha-form");
       this._form.computeLabel = (schema) =>
-        ({ entities: "Backplane devices", sfp_ports: "SFP ports at the end (empty = auto)", topology: "Show topology links" })[schema.name] || schema.name;
+        ({
+          entities: "Backplane devices",
+          sfp_ports: "SFP ports at the end (empty = auto)",
+          topology: "Show topology links",
+          appearance: "Appearance",
+          style: "Style",
+          accent_color: "Accent colour (e.g. #ffd700, var(--primary-color))",
+          background: "Card background",
+          border_color: "Border colour",
+          border_width: "Border width (px)",
+          border_radius: "Corner radius (px)",
+          glow: "Glow",
+          glow_color: "Glow colour",
+          glow_blur: "Glow blur (px)",
+          glow_spread: "Glow spread (px)",
+          chassis_color: "Switch chassis colour",
+        })[schema.name] || schema.name;
       this._form.addEventListener("value-changed", (ev) => this._changed(ev.detail.value));
       this.appendChild(this._form);
     }
@@ -1044,12 +1156,63 @@ class BackplaneCardEditor extends HTMLElement {
       { name: "entities", selector: { entity: { multiple: true, filter: { integration: "backplane", domain: "sensor" } } } },
       { name: "sfp_ports", selector: { number: { min: 0, max: 8, mode: "box" } } },
       { name: "topology", selector: { boolean: {} } },
+      {
+        name: "appearance",
+        type: "expandable",
+        flatten: true,
+        icon: "mdi:palette",
+        schema: [
+          {
+            name: "style",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { value: "gold", label: "Gold (default)" },
+                  { value: "theme", label: "Follow my theme" },
+                  { value: "minimal", label: "Minimal (no frame)" },
+                ],
+              },
+            },
+          },
+          {
+            name: "glow",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { value: "", label: "Style default" },
+                  { value: "none", label: "None" },
+                  { value: "soft", label: "Soft" },
+                  { value: "normal", label: "Normal" },
+                  { value: "strong", label: "Strong" },
+                ],
+              },
+            },
+          },
+          { name: "accent_color", selector: { text: {} } },
+          { name: "background", selector: { text: {} } },
+          { name: "border_color", selector: { text: {} } },
+          { name: "border_width", selector: { number: { min: 0, max: 10, step: 1, mode: "box" } } },
+          { name: "border_radius", selector: { number: { min: 0, max: 40, step: 1, mode: "box" } } },
+          { name: "glow_color", selector: { text: {} } },
+          { name: "glow_blur", selector: { number: { min: 0, max: 60, step: 1, mode: "box" } } },
+          { name: "glow_spread", selector: { number: { min: 0, max: 30, step: 1, mode: "box" } } },
+          { name: "chassis_color", selector: { text: {} } },
+        ],
+      },
     ];
-    this._form.data = {
+    const data = {
       entities: list.map((e) => (typeof e === "string" ? e : e.entity)),
       sfp_ports: this._config.sfp_ports,
       topology: this._config.topology !== false,
+      style: this._config.style || "gold",
+      glow: typeof this._config.glow === "string" ? this._config.glow : this._config.glow === false ? "none" : "",
     };
+    for (const key of APPEARANCE_KEYS) {
+      if (key !== "style" && key !== "glow" && this._config[key] !== undefined) data[key] = this._config[key];
+    }
+    this._form.data = data;
     if (this._hass) this._form.hass = this._hass;
   }
 
@@ -1063,6 +1226,11 @@ class BackplaneCardEditor extends HTMLElement {
     else config.sfp_ports = Number(value.sfp_ports);
     if (value.topology === false) config.topology = false;
     else delete config.topology;
+    for (const key of APPEARANCE_KEYS) {
+      const v = value[key];
+      if (v === undefined || v === null || v === "" || (key === "style" && v === "gold")) delete config[key];
+      else config[key] = typeof v === "string" ? v.trim() : v;
+    }
     this._config = config;
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
   }

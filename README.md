@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.8"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.9.9"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -284,6 +284,44 @@ entities:
 | `entity` / `entities` | one or more `sensor.*_backplane` entities |
 | `sfp_ports` | number of SFP ports at the end (auto: 4 for 28/52-port switches) |
 | `topology` | `false` hides the link diagram between devices |
+| `style` | `gold` (default), `theme` (follows your Home Assistant theme: card background, border, radius, shadow and primary colour) or `minimal` (no frame, no glow) |
+| `accent_color` | colour for titles, chips, frame and panel outline, e.g. `"#00e5ff"` or `var(--primary-color)` |
+| `glow` | `none`, `soft`, `normal` or `strong` (`false` = `none`) |
+| `glow_color` / `glow_blur` / `glow_spread` | fine-tune the glow (colour, blur and spread in px) |
+| `background` / `border_color` | card background and border colour |
+| `border_width` / `border_radius` | border width and corner radius in px |
+| `chassis_color` | colour of the switch front panel |
+
+### Appearance
+
+The card ships with the gold look, but the frame, glow and colours are all adjustable, in YAML or in the **Appearance** section of the visual editor:
+
+```yaml
+type: custom:backplane-card
+entities:
+  - sensor.core_switch_backplane
+style: theme            # match the rest of your dashboard
+glow: none
+accent_color: var(--primary-color)
+border_radius: 8
+```
+
+<p align="center"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/appearance.jpg" alt="Card styles: gold, theme (dark and light), custom accent" width="900"></p>
+
+To style every Backplane card at once, set these variables in your theme. Card options still win over the theme:
+
+```yaml
+my-theme:
+  backplane-accent-color: "#00e5ff"
+  backplane-background: "rgba(0,0,0,0.2)"
+  backplane-border-color: "rgba(0,229,255,0.4)"
+  backplane-border-width: 1px
+  backplane-border-radius: 12px
+  backplane-box-shadow: none
+  backplane-chassis-color: "#2b2f33"
+```
+
+Colours accept hex, `rgb()`, `rgba()`, `var(--…)` and `color-mix()`. Values with other characters are ignored.
 
 Link colours by speed - the legend only lists the speeds that are actually in use on the device:
 
