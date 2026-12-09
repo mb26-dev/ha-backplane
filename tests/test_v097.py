@@ -25,5 +25,5 @@ def test_lldp_chassis_name_windows_hostname():
 
 def test_lldp_chassis_name_skips_macs_and_other_subtypes():
     assert mibs.lldp_chassis_name(4, b"DESK-PC") == ""
-    assert mibs.lldp_chassis_name(7, bytes.fromhex("7085c2dfd6a7")) == ""
+    assert mibs.lldp_chassis_name(7, bytes.fromhex("020000a1b2c3")) == ""
     assert mibs.lldp_chassis_name(None, None) == ""
