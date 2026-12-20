@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import socket
 from collections.abc import Iterable
 from typing import Any
 
@@ -315,6 +316,9 @@ class SnmpClient:
         self._lock = asyncio.Lock()
         self._request_id = random.randint(1, 0x3FFFFFFF)
         self._usm = None
+        self._addr: tuple | None = None
+        # GETBULK support: None = unknown, True = seen working, False = agent ignores it
+        self._bulk: bool | None = None
         if v3 is not None:
             from .usm import UsmSession
 
@@ -338,8 +342,19 @@ class SnmpClient:
                         # often carry request-id 0, but always echo the msgID
                         return result["msg_id"], result
 
+                if self._addr is None:
+                    infos = await loop.getaddrinfo(self.host, self.port, type=socket.SOCK_DGRAM)
+                    if not infos:
+                        raise SnmpError(f"cannot resolve {self.host}")
+                    family, _, _, _, sockaddr = infos[0]
+                    self._addr = (family, sockaddr)
+                family, _ = self._addr
+                # Unconnected socket: some agents (TP-Link, multi-homed routers) answer
+                # from another interface address. Replies are matched by request id /
+                # msgID instead of by source address.
+                local = ("::", 0) if family == socket.AF_INET6 else ("0.0.0.0", 0)
                 _, protocol = await loop.create_datagram_endpoint(
-                    lambda: _Protocol(decoder), remote_addr=(self.host, self.port)
+                    lambda: _Protocol(decoder), local_addr=local, family=family
                 )
                 self._protocol = protocol
             return self._protocol
@@ -351,7 +366,7 @@ class SnmpClient:
         if protocol.transport is None:
             protocol.pending.pop(request_id, None)
             return None
-        protocol.transport.sendto(message)
+        protocol.transport.sendto(message, self._addr[1] if self._addr else (self.host, self.port))
         try:
             return await asyncio.wait_for(future, self.timeout)
         except TimeoutError:
@@ -433,14 +448,17 @@ class SnmpClient:
         return result
 
     async def walk(self, base: Oid, max_repetitions: int = 10) -> dict[Oid, Any]:
-        """Walk a subtree with GETBULK. Keys are the index suffix below ``base``."""
+        """Walk a subtree. Keys are the index suffix below ``base``.
+
+        Uses GETBULK and falls back to GETNEXT for agents that silently drop
+        GETBULK (seen on some TP-Link firmware). The fallback is remembered
+        for this client.
+        """
         result: dict[Oid, Any] = {}
         current = base
         base_len = len(base)
-        for _ in range(5000):
-            varbinds = await self._request(
-                PDU_GETBULK, [current], 0, max_repetitions
-            )
+        for _ in range(20000):
+            varbinds = await self._walk_step(current, max_repetitions)
             if not varbinds:
                 break
             done = False
@@ -457,6 +475,21 @@ class SnmpClient:
             if done:
                 break
         return result
+
+    async def _walk_step(self, current: Oid, max_repetitions: int) -> list[tuple[Oid, Any]]:
+        if self._bulk is False:
+            return await self._request(PDU_GETNEXT, [current])
+        try:
+            varbinds = await self._request(PDU_GETBULK, [current], 0, max_repetitions)
+        except SnmpTimeout:
+            if self._bulk:
+                raise
+            # GETBULK never worked here: try GETNEXT before declaring the agent dead
+            varbinds = await self._request(PDU_GETNEXT, [current])
+            self._bulk = False
+            return varbinds
+        self._bulk = True
+        return varbinds
 
     async def set_int(self, oid: Oid, value: int) -> None:
         """SET a single INTEGER object. Raises SnmpError when the agent refuses."""
