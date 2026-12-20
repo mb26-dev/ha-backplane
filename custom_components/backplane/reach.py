@@ -67,7 +67,7 @@ class Reachability:
         down = path = 0.0
         n_down = n_path = 0
         for start, end, kind in self.outages:
-            length = (end if end is not None else now) - max(start, cutoff)
+            length = max(0.0, (end if end is not None else now) - max(start, cutoff))
             if kind == PATH:
                 n_path += 1
                 path += length
@@ -101,8 +101,17 @@ class Reachability:
             if isinstance(item, list) and len(item) in (2, 3):
                 start, end = item[0], item[1]
                 kind = item[2] if len(item) == 3 and item[2] in (PATH, DOWN) else None
-                # an outage still open at shutdown ends at the last stored contact
-                outages.append([start, end if end is not None else (self.last_seen or start), kind])
+                if not isinstance(start, (int, float)):
+                    continue
+                # an outage still open at shutdown ends at the last stored contact;
+                # that contact can be older than the outage start (the poll that
+                # opened it failed during shutdown), and older versions stored such
+                # entries with end < start: both are not real outages, drop them
+                if end is None:
+                    end = self.last_seen
+                if not isinstance(end, (int, float)) or end <= start:
+                    continue
+                outages.append([start, end, kind])
         self.outages = outages
         self._prune(now)
 
