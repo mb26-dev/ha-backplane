@@ -295,3 +295,31 @@ def test_mikrotik_short_names_and_label_length():
     long = render(ports, {"label_length": 16})
     assert "ether1-very-lon\u2026" in long
     assert 'font-size="10"' not in re.sub(r'<text[^>]*>SFP</text>', "", long.split("<title>")[-1])
+
+
+# ------------------------------------------------------------------ issue #6 follow-up
+
+
+@needs_node
+def test_small_switch_has_no_bank_gap_and_unit_labels():
+    ports = [port(49152 + k, f"gigabitEthernet 1/0/{k}") for k in range(1, 9)]
+    svg = render(ports)
+    xs = [x for _, (x, _) in sorted(positions(svg).items())]
+    steps = {round(b - a) for a, b in zip(xs, xs[1:])}
+    assert steps == {54}
+    labels = re.findall(r">([^<>]+)</text>\s*</g>", svg)
+    assert [str(k) for k in range(1, 9)] == [l for l in labels if l.isdigit()][:8]
+    assert "gigabitEthernet 1/0/7" in svg
+
+
+@needs_node
+def test_stack_keeps_unit_in_label():
+    ports = [port(1, "gigabitEthernet 1/0/1"), port(2, "gigabitEthernet 2/0/1")]
+    labels = re.findall(r">([^<>]+)</text>\s*</g>", render(ports))
+    assert "Gi 1/0/1" in labels and "Gi 2/0/1" in labels
+
+
+@needs_node
+def test_big_switch_keeps_banks_of_six():
+    pos = positions(render([port(i, str(i)) for i in range(1, 25)]))
+    assert pos[13][0] - pos[11][0] == 54 + 12

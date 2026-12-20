@@ -278,6 +278,24 @@ const clip = (text, max) => {
   const t = String(text ?? "");
   return t.length > max ? `${t.slice(0, max - 1)}\u2026` : t;
 };
+// Standalone switches name ports "gigabitEthernet 1/0/7": the front only shows 7.
+// Only when all ports of a type share one unit/slot (stacks keep the full name).
+const unitPortLabels = (ports) => {
+  const out = new Map();
+  const byType = new Map();
+  for (const p of ports) {
+    const m = /^([A-Za-z]+)\s?(\d+\/(?:\d+\/)?)(\d+)$/.exec(shortPort(p.n || ""));
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    if (!byType.has(key)) byType.set(key, []);
+    byType.get(key).push({ p, prefix: m[2], num: m[3] });
+  }
+  for (const list of byType.values()) {
+    if (list.length < 2 || new Set(list.map((x) => x.prefix)).size !== 1) continue;
+    list.forEach((x) => out.set(x.p.i, x.num));
+  }
+  return out;
+};
 const LABEL_LENGTH = 9;
 const labelLength = (value) => {
   const n = Math.round(Number(value));
@@ -1045,6 +1063,8 @@ class BackplaneCard extends HTMLElement {
     const portOrder = this._order(item, "port_order");
     const sfpOrder = this._order(item, "sfp_order");
     const maxLabel = labelLength(item.label_length ?? this._config.label_length);
+    // "Gi 1/0/7" -> "7" when every port of that type sits on the same unit/slot
+    const unitLabel = unitPortLabels(copper.concat(fiber));
     // grid position of every copper port on the full panel
     let slots = copper.map((port, k) => ({ port, ...(single ? { col: k, bottom: false } : portPos(k, copper.length, portOrder)) }));
     if (compact && part !== 3) {
@@ -1062,14 +1082,15 @@ class BackplaneCard extends HTMLElement {
     const PW = 46;
     const PH = 36;
     const PITCH = 54;
-    const GROUP = 6;
+    // banks of 6 columns on 2-row switches; small one-row switches have no gaps (issue #6)
+    const GROUP = single ? Infinity : 6;
     const GROUP_GAP = 12;
     const LEFT = compact ? 24 : 156;
     let TOP = 34;
     const ROW2 = TOP + PH + 24;
     const wanGap = single && copper.some(isWanPort) ? 16 : 0;
     const cols = slots.length ? Math.max(...slots.map((s) => s.col)) + 1 : 0;
-    const groups = Math.max(1, Math.ceil(cols / GROUP));
+    const groups = single ? 1 : Math.max(1, Math.ceil(cols / GROUP));
     const copperWidth = cols * PITCH + (groups - 1) * GROUP_GAP + wanGap;
     // small one-row switches keep their SFP cages in the same row (2 rows would not fit)
     const fiberCols = single ? fiber.length : Math.ceil(fiber.length / 2);
@@ -1195,7 +1216,7 @@ class BackplaneCard extends HTMLElement {
           }/>
           <g ${flip}>${socket}${linkLed}${actLed}${utilBar}</g>
           ${bolt}${nbDot}${disabledX}${vlanFill}
-          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="${labelFont(maxLabel)}" ${isWan ? 'font-weight="700"' : ""}>${esc(panelLabel(port, maxLabel))}</text>
+          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="${labelFont(maxLabel)}" ${isWan ? 'font-weight="700"' : ""}>${esc(unitLabel.get(port.i) ?? panelLabel(port, maxLabel))}</text>
         </g>`;
     };
 
