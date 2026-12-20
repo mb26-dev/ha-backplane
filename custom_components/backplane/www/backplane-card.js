@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.10.2";
+const BP_VERSION = "0.10.3";
 const BP_URL_BASE = "/backplane_static";
 
 // Default English strings (kept in sync with www/lang/en.json).
@@ -33,6 +33,9 @@ const I18N_EN = {
   "card.chip.outages_24h": "Outages 24 h",
   "card.chip.path_drops_24h": "Path drops 24 h",
   "card.chip.path_drops_title": "The device kept running (uptime unchanged), only the network path to it dropped",
+  "card.chip.temp": "Temp",
+  "card.chip.fans": "Fans",
+  "card.chip.limit": "limit {value} \u00b0C",
   "card.offline.title": "OFFLINE",
   "card.offline.no_answer": "No SNMP answer since {since} ({duration})",
   "card.offline.last_data": "last data {last_seen}",
@@ -46,6 +49,7 @@ const I18N_EN = {
   "card.port.poe_on": "PoE on",
   "card.port.trunk": "trunk {lag}",
   "card.port.tagged": "tagged {vlans}",
+  "card.port.virtual": "virtual NIC",
   "card.box.traffic": "Traffic",
   "card.box.poe_of": "{used} W of {budget} W",
   "card.box.poe_device_one": "{count} powered device",
@@ -113,6 +117,12 @@ const I18N_EN = {
   "editor.glow_blur": "Glow blur (px)",
   "editor.glow_spread": "Glow spread (px)",
   "editor.chassis_color": "Switch chassis colour",
+  "editor.ports": "Port layout",
+  "editor.port_order": "Port numbering",
+  "editor.sfp_order": "SFP numbering",
+  "editor.order_vertical": "Top to bottom (1 above 2)",
+  "editor.order_horizontal": "Left to right (1-12 on top)",
+  "editor.label_length": "Port label length (characters, default 9)",
   "editor.title": "Title",
   "editor.layout": "Layout",
   "editor.layout_vertical": "Tree, top down",
@@ -255,6 +265,9 @@ const SHORT_PORT = [
   [/^gigabitEthernet\s*/i, "Gi "],
   [/^fastEthernet\s*/i, "Fa "],
   [/^managementEthernet\s*/i, "Ma "],
+  // MikroTik: sfp-sfpplus12 -> sfp+12, qsfpplus1-1 -> qsfp+1-1
+  [/^sfp-sfpplus/i, "sfp+"],
+  [/^(q?)sfpplus/i, "$1sfp+"],
 ];
 const shortPort = (name) => {
   const n = String(name ?? "");
@@ -265,13 +278,39 @@ const clip = (text, max) => {
   const t = String(text ?? "");
   return t.length > max ? `${t.slice(0, max - 1)}\u2026` : t;
 };
-const panelLabel = (p) =>
-  /^wan/i.test(p.n) ? p.n.toUpperCase() : /^wan$/i.test(p.a || "") ? "WAN" : clip(shortPort(p.n), 9);
+const LABEL_LENGTH = 9;
+const labelLength = (value) => {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n >= 3 ? Math.min(n, 24) : LABEL_LENGTH;
+};
+const panelLabel = (p, max = LABEL_LENGTH) =>
+  /^wan/i.test(p.n) ? p.n.toUpperCase() : /^wan$/i.test(p.a || "") ? "WAN" : clip(shortPort(p.n), max);
+// font size that keeps a label of ``max`` characters inside one port pitch
+const labelFont = (max) => (max <= LABEL_LENGTH ? 10 : Math.max(6.5, Math.round((10 * LABEL_LENGTH * 10) / max) / 10));
+// port order on two-row panels: vertical = 1 above 2 (default), horizontal = 1..n/2 on top
+const ORDERS = ["vertical", "horizontal"];
+const portPos = (k, n, order) => {
+  const cols = Math.ceil(n / 2);
+  if (order === "horizontal") return k < cols ? { col: k, bottom: false } : { col: k - cols, bottom: true };
+  return { col: Math.floor(k / 2), bottom: k % 2 === 1 };
+};
 // QSFP / SFP28 / SFP+ cages: flagged by the device, or obvious from name / speed
 const isCagePort = (p) =>
   !!p.f ||
   (/^(hu|fi|fo|tf|te)\s?\d/i.test(shortPort(p.n)) && !/base-?t/i.test(p.a || "")) ||
+  /^q?sfp(\+|28|56)?[-\d]/i.test(shortPort(p.n)) ||
   (p.spd || 0) >= 25000;
+
+// LED colour for a hardware group: worst status of the matching sensors
+const SENSOR_RANK = { bad: 3, warning: 2, good: 1 };
+const sensorKind = (x) => x.kind || (/power|psu|supply/i.test(x.name) ? "psu" : /fan/i.test(x.name) ? "fan" : /temp/i.test(x.name) ? "temp" : "");
+const sensorLed = (sensors, kind) => {
+  const found = (sensors || []).filter((x) => sensorKind(x) === kind && x.status !== "unknown");
+  if (!found.length) return (sensors || []).some((x) => sensorKind(x) === kind) ? "#555" : null;
+  const worst = found.reduce((a, b) => ((SENSOR_RANK[b.status] || 0) > (SENSOR_RANK[a.status] || 0) ? b : a));
+  return { good: "#69f0ae", warning: "#ffb300", bad: "#ff5252" }[worst.status] || "#555";
+};
+const fmtSensor = (x) => (x.value == null ? "" : x.unit === "rpm" ? `${Math.round(x.value)} rpm` : `${Math.round(x.value)}${x.unit === "\u00b0C" ? " \u00b0C" : x.unit ? ` ${x.unit}` : ""}`);
 
 const isOffline = (state) =>
   !state || state.state === "unavailable" || !!(state.attributes.conn && state.attributes.conn.online === false);
@@ -801,7 +840,21 @@ class BackplaneCard extends HTMLElement {
     const subParts = [sys.model, sys.firmware, sys.location, sys.host].filter(Boolean);
     const poe = a.poe;
     const totals = a.totals || {};
-    const badSensors = (a.sensors || []).filter((s) => s.status === "bad" || s.status === "warning");
+    const temps = (a.sensors || []).filter((s) => sensorKind(s) === "temp" && s.value != null).slice(0, 3);
+    const fanRpm = (a.sensors || []).filter((s) => s.unit === "rpm" && s.value != null);
+    const badSensors = (a.sensors || []).filter((s) => (s.status === "bad" || s.status === "warning") && !temps.includes(s) && !fanRpm.includes(s));
+    const sensorChips = [
+      ...temps.map((s) => {
+        const label = /^temperature/i.test(s.name)
+          ? s.name.replace(/^temperature/i, this._t("card.chip.temp"))
+          : `${this._t("card.chip.temp")} ${s.name.replace(/\s*temperature$/i, "")}`;
+        const color = s.status === "bad" ? "#ff8a80" : s.status === "warning" ? "#ffb300" : null;
+        return `<span class="chip ${s.status === "bad" ? "bad" : ""}" title="${esc(s.name)}${s.max != null ? ` \u00b7 ${esc(this._t("card.chip.limit", { value: s.max }))}` : ""}">${esc(label)} <b${color ? ` style="color:${color}"` : ""}>${esc(fmtSensor(s))}</b></span>`;
+      }),
+      fanRpm.length
+        ? `<span class="chip ${fanRpm.some((s) => s.status !== "good") ? "bad" : ""}" title="${esc(fanRpm.map((s) => `${s.name}: ${fmtSensor(s)}`).join("\n"))}">${esc(this._t("card.chip.fans"))} <b>${esc(fanRpm.map((s) => Math.round(s.value)).join(" / "))} rpm</b></span>`
+        : "",
+    ].join("");
 
     // VLAN view: colours per PVID, tagged VLANs as dots
     const vids = [...new Set(ports.flatMap((p) => [p.vlan, ...(p.tag || [])]).filter((v) => v != null))].sort((x, y) => x - y);
@@ -822,6 +875,7 @@ class BackplaneCard extends HTMLElement {
       : [
       `<span class="chip">${esc(this._t("card.chip.up"))} <b>${esc(fmtUptime(sys.uptime))}</b></span>`,
       sys.cpu != null ? `<span class="chip">CPU <b>${esc(sys.cpu)}%</b></span>` : "",
+      sensorChips,
       `<span class="chip">${esc(this._t("card.chip.ports"))} <b>${esc(totals.up)}/${esc(totals.total)}</b></span>`,
       `<span class="chip">&darr; <b>${esc(fmtRate(totals.in))}</b> &uarr; <b>${esc(fmtRate(totals.out))}</b></span>`,
       totals.day_in != null
@@ -914,6 +968,11 @@ class BackplaneCard extends HTMLElement {
     </div></div>`;
   }
 
+  _order(item, key) {
+    const value = String(item[key] ?? this._config[key] ?? "vertical").toLowerCase();
+    return ORDERS.includes(value) ? value : "vertical";
+  }
+
   _layout(item, eth, row = false) {
     // device describes its own front panel (bp-ports): one row in that order
     if (row) return { copper: eth, fiber: [] };
@@ -949,14 +1008,9 @@ class BackplaneCard extends HTMLElement {
       .join("");
     // brand block in the free space above the SFP cage
     const x0 = width - 26 - 2 * 54 + 4;
-    const ledColor = (match) => {
-      const found = sensors.find((x) => x.name.toLowerCase().includes(match));
-      if (!found) return null;
-      return { good: "#69f0ae", warning: "#ffb300", bad: "#ff5252" }[found.status] || "#555";
-    };
     const leds = [
-      ["PWR", ledColor("power") || "#69f0ae"],
-      ["FAN", ledColor("fan")],
+      ["PWR", sensorLed(sensors, "psu") || "#69f0ae"],
+      ["FAN", sensorLed(sensors, "fan")],
       ["PoE", poe ? (poe.on ? "#ffb300" : "#555") : null],
     ].filter((led) => led[1]);
     // only when the top bank reserves room for an SFP group (otherwise it would cover ports)
@@ -988,15 +1042,22 @@ class BackplaneCard extends HTMLElement {
     const compact = part > 0;
     const fiberAll = fiber.length;
     const single = copper.length <= 8 || (row && copper.length <= 12);
+    const portOrder = this._order(item, "port_order");
+    const sfpOrder = this._order(item, "sfp_order");
+    const maxLabel = labelLength(item.label_length ?? this._config.label_length);
+    // grid position of every copper port on the full panel
+    let slots = copper.map((port, k) => ({ port, ...(single ? { col: k, bottom: false } : portPos(k, copper.length, portOrder)) }));
     if (compact && part !== 3) {
-      const totalCols = Math.ceil(copper.length / 2);
-      const split = Math.min(totalCols, Math.max(1, Math.ceil(totalCols / 2 / 6) * 6)) * 2;
+      // phone: split into banks of 6 columns (1-12 above 13-24 + SFP)
+      const totalCols = single ? copper.length : Math.ceil(copper.length / 2);
+      const splitCols = single ? totalCols : Math.min(totalCols, Math.max(1, Math.ceil(totalCols / 2 / 6) * 6));
       if (part === 1) {
-        copper = copper.slice(0, split);
+        slots = slots.filter((s) => s.col < splitCols);
         fiber = [];
       } else {
-        copper = copper.slice(split);
+        slots = slots.filter((s) => s.col >= splitCols).map((s) => ({ ...s, col: s.col - splitCols }));
       }
+      copper = slots.map((s) => s.port);
     }
     const PW = 46;
     const PH = 36;
@@ -1007,7 +1068,7 @@ class BackplaneCard extends HTMLElement {
     let TOP = 34;
     const ROW2 = TOP + PH + 24;
     const wanGap = single && copper.some(isWanPort) ? 16 : 0;
-    const cols = single ? copper.length : Math.ceil(copper.length / 2);
+    const cols = slots.length ? Math.max(...slots.map((s) => s.col)) + 1 : 0;
     const groups = Math.max(1, Math.ceil(cols / GROUP));
     const copperWidth = cols * PITCH + (groups - 1) * GROUP_GAP + wanGap;
     // small one-row switches keep their SFP cages in the same row (2 rows would not fit)
@@ -1050,17 +1111,9 @@ class BackplaneCard extends HTMLElement {
       ${brand}`);
 
     // status LEDs (PWR / FAN / PoE)
-    const sensorColor = (match) => {
-      const s = sensors.find((x) => x.name.toLowerCase().includes(match));
-      if (!s) return null;
-      if (s.status === "good") return "#69f0ae";
-      if (s.status === "warning") return "#ffb300";
-      if (s.status === "bad") return "#ff5252";
-      return "#555";
-    };
     const leds = [
-      ["PWR", sensorColor("power") || "#69f0ae"],
-      ["FAN", sensorColor("fan")],
+      ["PWR", sensorLed(sensors, "psu") || "#69f0ae"],
+      ["FAN", sensorLed(sensors, "fan")],
       ["PoE", poe ? (poe.on ? "#ffb300" : "#555") : null],
     ].filter((led) => led[1] && !compact);
     leds.forEach(([label, color], i) => {
@@ -1086,6 +1139,7 @@ class BackplaneCard extends HTMLElement {
         up ? this._t("card.port.in_out", { in: fmtRate(port.in), out: fmtRate(port.out) }) : "",
         port.pw ? `PoE ${port.pw} W` : poeOn ? this._t("card.port.poe_on") : "",
         port.lag ? this._t("card.port.trunk", { lag: port.lag }) : "",
+        port.virt ? this._t("card.port.virtual") : "",
         port.vlan != null ? `VLAN ${port.vlan}${port.tag && port.tag.length ? ` + ${this._t("card.port.tagged", { vlans: port.tag.join(", ") })}` : ""}` : "",
         port.nb ? `LLDP: ${port.nb.name || ""} ${port.nb.port ? `(${port.nb.port})` : ""}` : "",
       ]
@@ -1141,21 +1195,18 @@ class BackplaneCard extends HTMLElement {
           }/>
           <g ${flip}>${socket}${linkLed}${actLed}${utilBar}</g>
           ${bolt}${nbDot}${disabledX}${vlanFill}
-          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="10" ${isWan ? 'font-weight="700"' : ""}>${esc(panelLabel(port))}</text>
+          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="${labelFont(maxLabel)}" ${isWan ? 'font-weight="700"' : ""}>${esc(panelLabel(port, maxLabel))}</text>
         </g>`;
     };
 
     let pastWan = 0;
-    copper.forEach((port, k) => {
-      const col = single ? k : Math.floor(k / 2);
-      const bottom = single ? false : k % 2 === 1;
+    slots.forEach(({ port, col, bottom }) => {
       const x = LEFT + col * PITCH + Math.floor(col / GROUP) * GROUP_GAP + pastWan;
       parts.push(place(port, x, bottom ? ROW2 : TOP, bottom, isCagePort(port)));
       if (single && isWanPort(port)) pastWan = wanGap;
     });
     fiber.forEach((port, k) => {
-      const col = single ? k : Math.floor(k / 2);
-      const bottom = single ? false : k % 2 === 1;
+      const { col, bottom } = single ? { col: k, bottom: false } : portPos(k, fiber.length, sfpOrder);
       parts.push(place(port, fiberX + col * PITCH, bottom ? ROW2 : TOP, bottom, true));
     });
     if (fiber.length) {
@@ -1395,12 +1446,31 @@ class BackplaneCardEditor extends HTMLElement {
         glow_blur: t("editor.glow_blur"),
         glow_spread: t("editor.glow_spread"),
         chassis_color: t("editor.chassis_color"),
+        ports: t("editor.ports"),
+        port_order: t("editor.port_order"),
+        sfp_order: t("editor.sfp_order"),
+        label_length: t("editor.label_length"),
       })[schema.name] || schema.name;
+    const orderOptions = [
+      { value: "vertical", label: t("editor.order_vertical") },
+      { value: "horizontal", label: t("editor.order_horizontal") },
+    ];
     const list = this._config.entities || (this._config.entity ? [this._config.entity] : []);
     this._form.schema = [
       { name: "entities", selector: { entity: { multiple: true, filter: { integration: "backplane", domain: "sensor" } } } },
       { name: "sfp_ports", selector: { number: { min: 0, max: 8, mode: "box" } } },
       { name: "topology", selector: { boolean: {} } },
+      {
+        name: "ports",
+        type: "expandable",
+        flatten: true,
+        icon: "mdi:ethernet",
+        schema: [
+          { name: "port_order", selector: { select: { mode: "dropdown", options: orderOptions } } },
+          { name: "sfp_order", selector: { select: { mode: "dropdown", options: orderOptions } } },
+          { name: "label_length", selector: { number: { min: 3, max: 24, step: 1, mode: "box" } } },
+        ],
+      },
       {
         name: "appearance",
         type: "expandable",
@@ -1451,6 +1521,9 @@ class BackplaneCardEditor extends HTMLElement {
       entities: list.map((e) => (typeof e === "string" ? e : e.entity)),
       sfp_ports: this._config.sfp_ports,
       topology: this._config.topology !== false,
+      port_order: this._config.port_order || "vertical",
+      sfp_order: this._config.sfp_order || "vertical",
+      label_length: this._config.label_length,
       style: this._config.style || "gold",
       glow: typeof this._config.glow === "string" ? this._config.glow : this._config.glow === false ? "none" : "",
     };
@@ -1471,6 +1544,12 @@ class BackplaneCardEditor extends HTMLElement {
     else config.sfp_ports = Number(value.sfp_ports);
     if (value.topology === false) config.topology = false;
     else delete config.topology;
+    for (const key of ["port_order", "sfp_order"]) {
+      if (ORDERS.includes(value[key]) && value[key] !== "vertical") config[key] = value[key];
+      else delete config[key];
+    }
+    if (value.label_length === undefined || value.label_length === null || value.label_length === "" || Number(value.label_length) === LABEL_LENGTH) delete config.label_length;
+    else config.label_length = labelLength(value.label_length);
     for (const key of APPEARANCE_KEYS) {
       const v = value[key];
       if (v === undefined || v === null || v === "" || (key === "style" && v === "gold")) delete config[key];

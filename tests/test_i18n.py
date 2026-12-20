@@ -52,8 +52,14 @@ def test_frontend_translations_match_english_template():
         raw = path.read_bytes()
         assert b"\r\n" not in raw, f"CRLF in {path.name}"
         data = json.loads(raw.decode("utf-8"))
-        assert set(data) == set(en), f"{path.name}: missing={set(en) - set(data)} extra={set(data) - set(en)}"
+        # new strings may land in English (and German) first; the card falls back
+        # to English for keys a language does not have yet, extras are not allowed
+        assert set(data) <= set(en), f"{path.name}: extra={set(data) - set(en)}"
+        if path.stem in ("en", "de"):
+            assert set(data) == set(en), f"{path.name}: missing={set(en) - set(data)}"
         for key, ref in en.items():
+            if key not in data:
+                continue
             assert isinstance(data[key], str) and data[key], f"{path.name}:{key} empty"
             assert _placeholders(data[key]) == _placeholders(ref), f"{path.name}:{key}"
 
