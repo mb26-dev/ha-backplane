@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.10.2"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.10.3"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -35,17 +35,21 @@
 </p>
 
 <p align="center">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/mikrotik-switch.jpg" alt="MikroTik CRS317 with SFP+ cages, horizontal port order, CPU and SFP temperature and fan speeds" width="900">
+</p>
+
+<p align="center">
   <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/qsfp-switch.jpg" alt="40G/10G spine switch with QSFP+ cages and CLI-style port names" width="900">
 </p>
 
-| Network map | Switch | Router | VLAN view | Offline |
-|---|---|---|---|---|
-| <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/network-map-phone.jpg" alt="Network map on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/card-phone.jpg" alt="Switch on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/router-phone.jpg" alt="OpenWrt router on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/vlan-phone.jpg" alt="VLAN view on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/offline-phone.jpg" alt="Offline device on a phone" width="200"> |
+| Network map | Switch | MikroTik | Router | VLAN view | Offline |
+|---|---|---|---|---|---|
+| <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/network-map-phone.jpg" alt="Network map on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/card-phone.jpg" alt="Switch on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/mikrotik-phone.jpg" alt="MikroTik switch on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/router-phone.jpg" alt="OpenWrt router on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/vlan-phone.jpg" alt="VLAN view on a phone" width="200"> | <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/offline-phone.jpg" alt="Offline device on a phone" width="200"> |
 
 ## Features
 
 - **Network map** - all Backplane devices in one live diagram, built automatically from LLDP and the MAC tables: tree from the internet uplink down, links coloured by load and drawn thicker for faster speeds, trunks as double lines with a badge, moving dots for live traffic, offline devices kept in place with a red dashed link, endpoints grouped per device, several sites with a VPN link between them, zoom, drag, PNG/SVG export with a "hide names" switch
-- **Front panel** - every port drawn like the real switch (odd/even rows, SFP/SFP+/QSFP cages, long interface names shortened like the CLI: `Fo 0/0`, `Te 0/24`, `Gi 1/0/1`), link LED coloured by speed (10M / 100M / 1G / 2.5G / 5G / 10G / 25G / 40G / 100G, the legend lists only the speeds in use), activity LED blinking with real traffic, utilisation bar per port
+- **Front panel** - every port drawn like the real switch (odd/even rows, SFP/SFP+/QSFP cages, long interface names shortened like the CLI: `Fo 0/0`, `Te 0/24`, `Gi 1/0/1`, `sfp+12`), port numbering top to bottom or left to right, link LED coloured by speed (10M / 100M / 1G / 2.5G / 5G / 10G / 25G / 40G / 100G, the legend lists only the speeds in use), activity LED blinking with real traffic, utilisation bar per port
 - **PoE** - budget bar, powered ports with a bolt icon and per-port watts (HP/Aruba ProCurve)
 - **Trunks** - static and LACP trunks (ifStackTable) highlighted around their member ports
 - **LLDP** - neighbours per port (name and remote port), shown on the panel and in a list
@@ -58,7 +62,7 @@
 - **Data volume per day** - GB received and sent today per port and per device, resets at local midnight and survives restarts; shown on the card, in the health report and as sensors
 - **Per-port sensors** - receive / transmit rate and utilisation per port for long-term statistics (disabled by default, enable the ports you care about)
 - **Health report** - `backplane.health_report` returns an e-mail ready HTML report (plus plain text and structured findings)
-- **Hardware health** - power supply / fan status (HP/Aruba ProCurve)
+- **Hardware health** - power supply and fan status, temperatures and fan speeds with health warnings (HP/Aruba ProCurve, MikroTik RouterOS, Cisco small business SG/SF/CBS); CPU load from HOST-RESOURCES-MIB or the vendor MIB, firmware from ENTITY-MIB when the system description has none
 - **Traffic chart** - last 60 minutes of switched traffic, seeded from the recorder
 - **Port details** - tap a port: speed, in/out, utilisation, errors, VLAN, PoE, trunk, neighbour
 - **VLAN view** - one tap colours every port by its VLAN (PVID), tagged VLANs appear as dots, the legend shows the VLAN names (Q-BRIDGE-MIB, trunk members inherit the VLANs of their trunk)
@@ -79,7 +83,10 @@ Any device with IF-MIB works. PoE, LLDP, Q-BRIDGE, ENTITY and vendor data are us
 | Device | Firmware | Verified | Tested by |
 |---|---|---|---|
 | HP / Aruba 2530-24G-PoE+ (J9773A) | ArubaOS-Switch YA.16.11 | ports, PoE budget and per-port watts, PoE restart, LLDP, trunks, VLANs, MAC table, SFP optics, PSU/fan | [@mb26-dev](https://github.com/mb26-dev) |
-| MikroTik CRS317-1G-16S+ | RouterOS | ports, SFP+ optics (temperature, TX/RX power) | [@BluThunder2k](https://github.com/BluThunder2k) ([#2](https://github.com/mb26-dev/ha-backplane/pull/2)) |
+| MikroTik CRS317-1G-16S+ / CRS309-1G-8S+ | RouterOS 7 | ports, SFP+ optics (temperature, TX/RX power), CPU and SFP temperature, fan speeds, PSU and fan status | [@BluThunder2k](https://github.com/BluThunder2k) ([#2](https://github.com/mb26-dev/ha-backplane/pull/2), [#9](https://github.com/mb26-dev/ha-backplane/issues/9)) |
+| Cisco SG350-28 / SG300-28 | 2.3.5 / 1.4.11 | ports, trunks, VLANs, LLDP, CPU, firmware, temperatures and PSU status (SG350) | [@gouthamravee](https://github.com/gouthamravee) ([#14](https://github.com/mb26-dev/ha-backplane/issues/14), [#15](https://github.com/mb26-dev/ha-backplane/issues/15)) |
+| TP-Link Omada 8-port smart switch with 4 PoE+ ports | Omada | ports; L3 VLAN interfaces hidden, GETNEXT fallback for agents that drop GETBULK, replies from another interface address accepted | [#6](https://github.com/mb26-dev/ha-backplane/issues/6) |
+| OPNsense 26.7 (VM, virtio NICs) | net-snmp | ports with the correct 10G speed (32-bit overflow fixed), virtual NICs marked, VLAN / loopback / pflog / tailscale interfaces hidden | [#7](https://github.com/mb26-dev/ha-backplane/issues/7) |
 | MikroTik CSS106-5G-1S | SwOS 2.19 | ports, SFP cage, speed colours | [@feherneoh](https://github.com/feherneoh) ([#1](https://github.com/mb26-dev/ha-backplane/issues/1)) |
 | Dell Networking S6000 | Dell OS 9.14 | 40G / 10G ports, QSFP+ cages, breakout ports, CLI-style port names | [@feherneoh](https://github.com/feherneoh) ([#1](https://github.com/mb26-dev/ha-backplane/issues/1)) |
 | Ubiquiti EdgeSwitch 48 500W (ES-48-500W) | EdgeSwitch 1.12.0 | ports, SFP+ / SFP cages, LLDP neighbours, VLANs, trunks (PoE is not exposed over SNMP by this firmware) | [@gouthamravee](https://github.com/gouthamravee) ([#4](https://github.com/mb26-dev/ha-backplane/issues/4)) |
@@ -358,6 +365,9 @@ entities:
 |---|---|
 | `entity` / `entities` | one or more `sensor.*_backplane` entities |
 | `sfp_ports` | number of SFP ports at the end (auto: 4 for 28/52-port switches) |
+| `port_order` | `vertical` (default, 1 above 2 like most switches) or `horizontal` (1-12 on top, 13-24 below) |
+| `sfp_order` | the same for the SFP cages |
+| `label_length` | characters of a port label before it is shortened (default 9); longer labels get a smaller font, the full name is always in the tooltip |
 | `topology` | `false` hides the link diagram between devices |
 | `style` | `gold` (default), `theme` (follows your Home Assistant theme: card background, border, radius, shadow and primary colour) or `minimal` (no frame, no glow) |
 | `accent_color` | colour for titles, chips, frame and panel outline, e.g. `"#00e5ff"` or `var(--primary-color)` |
@@ -422,7 +432,7 @@ Cisco · Cisco Meraki · HPE Aruba · HPE Comware · Juniper · Arista · Netgea
 
 Backplane does not ship vendor logos. To show one, put your own image under `/config/www/` and set `logo:` for that entry (see below). `brand:` overrides the detected name.
 
-Per entry in `entities` you can also set `name`, `sfp_ports`, `port_names` (e.g. `{"14": "NAS"}`; on routers `{"eth2": "WAN"}` marks the uplink as WAN when the device does not call it `wan`), `brand`, `model` (panel labels) and `logo` (image URL, e.g. `/local/logos/vendor.png`, shown on the panel instead of the brand text):
+Per entry in `entities` you can also set `name`, `sfp_ports`, `port_order`, `sfp_order`, `label_length`, `port_names` (e.g. `{"14": "NAS"}`; on routers `{"eth2": "WAN"}` marks the uplink as WAN when the device does not call it `wan`), `brand`, `model` (panel labels) and `logo` (image URL, e.g. `/local/logos/vendor.png`, shown on the panel instead of the brand text):
 
 ```yaml
 type: custom:backplane-card
