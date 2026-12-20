@@ -251,3 +251,50 @@ def lldp_chassis_name(subtype: Any, chassis: Any) -> str:
     if not raw or not all(32 <= b < 127 for b in raw):
         return ""
     return raw.decode("ascii").strip()
+
+
+# "Vlan-interface10" (TP-Link), "Vlan10", "vlan 10" L3 interfaces
+VLAN_IF = re.compile(r"^vlan[-_ ]?(interface)?\s*\d+$", re.IGNORECASE)
+VIRTUAL_NIC = re.compile(r"^(vtnet|vmx|virtio|ens\d+v|xn)\d*", re.IGNORECASE)
+# 10G and faster links on 32-bit ifSpeed overflow; some agents (net-snmp on
+# FreeBSD) then derive ifHighSpeed from the wrapped value: 10G -> 1410
+_WRAPPED_SPEEDS = {
+    int(((real * 1_000_000) % 2**32) // 1_000_000): real
+    for real in (10_000, 25_000, 40_000, 50_000, 100_000, 200_000, 400_000)
+}
+
+
+def fix_speed(high_speed: Any) -> int:
+    """ifHighSpeed in Mbit/s, corrected for agents that wrapped it through ifSpeed."""
+    if not isinstance(high_speed, int):
+        return 0
+    return _WRAPPED_SPEEDS.get(high_speed, high_speed)
+
+
+def parse_descr(descr: str) -> tuple[str, str, str]:
+    """Return (manufacturer, model, firmware) from sysDescr."""
+    firmware = ""
+    match = re.search(r"revision\s+([\w.\-]+)", descr, re.IGNORECASE)
+    if match:
+        firmware = match.group(1)
+    else:
+        match = re.search(r"version\s+([\w.\-()]+)", descr, re.IGNORECASE)
+        if match:
+            firmware = match.group(1).rstrip(",")
+    linux = re.match(r"^Linux\s+(\S+)\s+(\S+)", descr)
+    if linux:
+        return "Linux", "Router", linux.group(2)
+    bsd = re.match(r"^FreeBSD\s+\S+\s+(\S+)", descr)
+    if bsd:
+        opn = re.search(r"\bstable/(\d{2}\.\d+)", descr)
+        if opn:
+            return "OPNsense", "Firewall", opn.group(1)
+        return "FreeBSD", "Router", bsd.group(1)
+    head = descr.split(",")[0].strip()
+    manufacturer = head.split(" ")[0] if head else ""
+    model = head
+    # "HP J9773A 2530-24G-PoEP Switch" -> "2530-24G-PoEP"
+    hp = re.match(r"^(HP|Aruba|HPE)\s+\w+\s+(.+?)(\s+Switch)?$", head)
+    if hp:
+        model = hp.group(2)
+    return manufacturer, model, firmware

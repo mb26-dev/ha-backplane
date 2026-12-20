@@ -56,7 +56,10 @@ def evaluate(data: dict[str, Any]) -> dict[str, Any]:
     system = data.get("system", {})
 
     for sensor in data.get("sensors", []):
-        if sensor["status"] == "bad":
+        if sensor.get("kind") == "temp" and sensor.get("value") is not None and sensor["status"] in ("bad", "warning"):
+            level = CRITICAL if sensor["status"] == "bad" else WARNING
+            findings.append(_finding(level, "hw_temp", f"{sensor['name']} at {sensor['value']:.0f} \u00b0C"))
+        elif sensor["status"] == "bad":
             findings.append(_finding(CRITICAL, "hw_bad", f"{sensor['name']} reports a failure"))
         elif sensor["status"] == "warning":
             findings.append(_finding(WARNING, "hw_warn", f"{sensor['name']} reports a warning"))

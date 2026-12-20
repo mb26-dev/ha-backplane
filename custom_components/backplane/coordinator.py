@@ -109,6 +109,7 @@ from .const import (
     SYS_UPTIME,
 )
 from .config_flow import build_client
+from . import hardware as hw
 from .health import evaluate
 from .mibs import (
     MikrotikOptic,
@@ -118,7 +119,11 @@ from .mibs import (
     lldp_is_switch,
     lldp_suggestable,
     extend_oid,
+    VIRTUAL_NIC,
+    VLAN_IF,
+    fix_speed,
     mikrotik_optics,
+    parse_descr,
     parse_port_lines,
     uptime_seconds,
     vlan_membership,
@@ -232,29 +237,11 @@ class StaticInfo:
     ext_virtual: dict[int, str] = field(default_factory=dict)
     ext_sfp: set[int] = field(default_factory=set)
     hr_cpus: list[int] = field(default_factory=list)
-
-
-def _parse_descr(descr: str) -> tuple[str, str, str]:
-    """Return (manufacturer, model, firmware) from sysDescr."""
-    firmware = ""
-    match = re.search(r"revision\s+([\w.\-]+)", descr, re.IGNORECASE)
-    if match:
-        firmware = match.group(1)
-    else:
-        match = re.search(r"version\s+([\w.\-()]+)", descr, re.IGNORECASE)
-        if match:
-            firmware = match.group(1).rstrip(",")
-    linux = re.match(r"^Linux\s+(\S+)\s+(\S+)", descr)
-    if linux:
-        return "Linux", "Router", linux.group(2)
-    head = descr.split(",")[0].strip()
-    manufacturer = head.split(" ")[0] if head else ""
-    model = head
-    # "HP J9773A 2530-24G-PoEP Switch" -> "2530-24G-PoEP"
-    hp = re.match(r"^(HP|Aruba|HPE)\s+\w+\s+(.+?)(\s+Switch)?$", head)
-    if hp:
-        model = hp.group(2)
-    return manufacturer, model, firmware
+    # vendor hardware readings (temperatures, fans, PSUs) and CPU
+    hw: list[dict[str, Any]] = field(default_factory=list)
+    cpu_oid: Oid | None = None
+    # virtual NICs (virtio / vmxnet) report a meaningless speed
+    virtual: set[int] = field(default_factory=set)
 
 
 class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -345,6 +332,41 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 values[IF_HC_OUT_OCTETS + (index,)] = item["tx"]
             values[IF_IN_ERRORS + (index,)] = 0
             values[IF_OUT_ERRORS + (index,)] = 0
+
+    async def _discover_hardware(self, info: StaticInfo, vendor: str, object_id: Any) -> None:
+        """Vendor temperature / fan / PSU readings, CPU and firmware fallback."""
+        client = self.client
+        is_cisco_sb = isinstance(object_id, tuple) and object_id[:9] == hw.CISCO_SB[:9]
+        try:
+            if vendor == "MikroTik":
+                names = await client.walk(hw.MT_GAUGE_NAME, max_repetitions=12)
+                units = await client.walk(hw.MT_GAUGE_UNIT, max_repetitions=12) if names else {}
+                scalars = {} if names else await client.get(
+                    [hw.MT_CPU_TEMP, hw.MT_PSU1, hw.MT_PSU2, hw.MT_FAN1, hw.MT_FAN2]
+                )
+                info.hw = hw.mikrotik_specs(names, units, scalars)
+            elif is_cisco_sb:
+                cpu = await client.get([hw.CISCO_CPU_1M, hw.CISCO_FIRMWARE])
+                if isinstance(cpu.get(hw.CISCO_CPU_1M), int):
+                    info.cpu_oid = hw.CISCO_CPU_1M
+                if not info.firmware:
+                    info.firmware = hw.pick_firmware({(0,): cpu.get(hw.CISCO_FIRMWARE)})
+                info.hw = hw.cisco_specs(
+                    await client.walk(hw.CISCO_FAN_DESCR),
+                    await client.walk(hw.CISCO_PSU_DESCR),
+                    await client.walk(hw.CISCO_TEMP_VALUE),
+                    await client.walk(hw.CISCO_TEMP_CRIT),
+                    await client.walk(hw.CISCO_TEMP_WARN),
+                )
+        except (SnmpError, OSError) as err:
+            _LOGGER.debug("Hardware health not readable on %s: %s", self.host, err)
+        if not info.firmware:
+            try:
+                info.firmware = hw.pick_firmware(
+                    await client.walk(hw.ENT_PHYS_SOFTWARE_REV, max_repetitions=8)
+                )
+            except (SnmpError, OSError):
+                pass
 
     async def _detect_cages(self, info: StaticInfo) -> None:
         """Mark SFP/SFP+ cages that a line card describes ("48 GE + 2 XE + 2 GE")."""
@@ -456,7 +478,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         info.location = _text(system.get(SYS_LOCATION))
         object_id = system.get(SYS_OBJECT_ID)
         info.is_hp = isinstance(object_id, tuple) and object_id[:7] == HP_ENTERPRISE
-        info.manufacturer, info.model, info.firmware = _parse_descr(info.descr)
+        info.manufacturer, info.model, info.firmware = parse_descr(info.descr)
         vendor = detect_vendor(object_id, info.descr)
         if vendor:
             info.manufacturer = vendor
@@ -482,6 +504,9 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else:
                 if self._auto_exclude.match(name):
                     continue
+                # L3 VLAN interfaces that some switches report as ethernetCsmacd
+                if kind == "eth" and VLAN_IF.match(name):
+                    continue
                 # DSA conduit (eth0) carries the switch ports on OpenWrt
                 if has_switch_ports and re.match(r"^eth\d+$", name):
                     continue
@@ -490,6 +515,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "alias": _text(aliases.get(suffix)),
                 "kind": kind,
             }
+            if VIRTUAL_NIC.match(name):
+                info.virtual.add(index)
 
         await self._apply_port_script(info, names, aliases, types)
         if not info.ext_order:
@@ -614,6 +641,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if info.has_poe:
                 probe = await client.walk(HP_POE_PORT_POWER_MW, max_repetitions=8)
                 info.has_hp_poe_power = bool(probe)
+        await self._discover_hardware(info, vendor, object_id)
 
         _LOGGER.debug(
             "Discovered %s: %s ports, %s trunks, %s neighbours, poe=%s",
@@ -883,6 +911,9 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             oids.append(HP_CPU)
         oids += [HR_PROCESSOR_LOAD + (i,) for i in info.hr_cpus]
         oids += [HP_SENSOR_STATUS + (i,) for i in info.sensors]
+        oids += [item["oid"] for item in info.hw]
+        if info.cpu_oid:
+            oids.append(info.cpu_oid)
 
         # run batches with limited parallelism (keeps latency low over VPN)
         size = client.max_varbinds
@@ -931,7 +962,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             meta = info.ports[index]
             oper = values.get(IF_OPER_STATUS + (index,))
             admin = values.get(IF_ADMIN_STATUS + (index,))
-            speed = values.get(IF_HIGH_SPEED + (index,), 0) or 0
+            speed = fix_speed(values.get(IF_HIGH_SPEED + (index,), 0) or 0)
             hc_in = values.get(IF_HC_IN_OCTETS + (index,))
             hc_out = values.get(IF_HC_OUT_OCTETS + (index,))
             rate_in = rate_out = 0.0
@@ -965,6 +996,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             }
             if index in info.ext_sfp:
                 port["f"] = True
+            if index in info.virtual:
+                port["virt"] = True
             if is_up and speed:
                 port["u"] = round(max(rate_in, rate_out) / (int(speed) * 1_000_000) * 100, 1)
             bcast = values.get(IF_HC_IN_BCAST + (index,))
@@ -1096,7 +1129,14 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 }
             )
 
+        for item in info.hw:
+            entry = hw.reading(item, values.get(item["oid"]))
+            if entry is not None:
+                sensors.append(entry)
+
         cpu = values.get(HP_CPU)
+        if not isinstance(cpu, int) and info.cpu_oid:
+            cpu = values.get(info.cpu_oid)
         if not isinstance(cpu, int) and info.hr_cpus:
             loads = [
                 values[HR_PROCESSOR_LOAD + (i,)]
