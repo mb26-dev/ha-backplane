@@ -35,6 +35,7 @@ const I18N_EN = {
   "card.chip.path_drops_title": "The device kept running (uptime unchanged), only the network path to it dropped",
   "card.chip.temp": "Temp",
   "card.chip.fans": "Fans",
+  "card.chip.psu": "PSU",
   "card.chip.limit": "limit {value} \u00b0C",
   "card.offline.title": "OFFLINE",
   "card.offline.no_answer": "No SNMP answer since {since} ({duration})",
@@ -860,7 +861,8 @@ class BackplaneCard extends HTMLElement {
     const totals = a.totals || {};
     const temps = (a.sensors || []).filter((s) => sensorKind(s) === "temp" && s.value != null).slice(0, 3);
     const fanRpm = (a.sensors || []).filter((s) => s.unit === "rpm" && s.value != null);
-    const badSensors = (a.sensors || []).filter((s) => (s.status === "bad" || s.status === "warning") && !temps.includes(s) && !fanRpm.includes(s));
+    const volts = (a.sensors || []).filter((s) => s.unit === "V" && s.value != null);
+    const badSensors = (a.sensors || []).filter((s) => (s.status === "bad" || s.status === "warning") && !temps.includes(s) && !fanRpm.includes(s) && !volts.includes(s));
     const sensorChips = [
       ...temps.map((s) => {
         const label = /^temperature/i.test(s.name)
@@ -871,6 +873,9 @@ class BackplaneCard extends HTMLElement {
       }),
       fanRpm.length
         ? `<span class="chip ${fanRpm.some((s) => s.status !== "good") ? "bad" : ""}" title="${esc(fanRpm.map((s) => `${s.name}: ${fmtSensor(s)}`).join("\n"))}">${esc(this._t("card.chip.fans"))} <b>${esc(fanRpm.map((s) => Math.round(s.value)).join(" / "))} rpm</b></span>`
+        : "",
+      volts.length
+        ? `<span class="chip ${volts.some((s) => s.status !== "good") ? "bad" : ""}" title="${esc(volts.map((s) => `${s.name}: ${s.value} V`).join("\n"))}">${esc(this._t("card.chip.psu"))} <b>${esc(volts.map((s) => Number(s.value).toFixed(1)).join(" / "))} V</b></span>`
         : "",
     ].join("");
 

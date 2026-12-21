@@ -28,6 +28,7 @@
   "card.chip.path_drops_title": "The device kept running (uptime unchanged), only the network path to it dropped",
   "card.chip.temp": "Temp",
   "card.chip.fans": "Fans",
+  "card.chip.psu": "PSU",
   "card.chip.limit": "limit {value} °C",
 
   "card.offline.title": "OFFLINE",

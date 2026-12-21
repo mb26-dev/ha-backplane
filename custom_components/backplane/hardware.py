@@ -26,7 +26,10 @@ MT_FAN1 = MT_HEALTH + (17, 0)  # rpm
 MT_FAN2 = MT_HEALTH + (18, 0)
 MT_UNIT_CELSIUS = 1
 MT_UNIT_RPM = 2
+MT_UNIT_DECIVOLT = 3  # 0.1 V
 MT_UNIT_STATUS = 6
+# a supply below this is treated as failed / unplugged
+MIN_SUPPLY_VOLT = 10.0
 
 # Cisco small business (rl* MIBs below 1.3.6.1.4.1.9.6.1.101)
 CISCO_SB = (1, 3, 6, 1, 4, 1, 9, 6, 1, 101)
@@ -115,6 +118,9 @@ def mikrotik_specs(names: dict[Oid, Any], units: dict[Oid, Any], scalars: dict[O
             specs.append(spec(f"mt{index}", _pretty(name), "temp", oid, "celsius", warn=warn, crit=crit))
         elif unit == MT_UNIT_RPM:
             specs.append(spec(f"mt{index}", _pretty(name), "fan", oid, "rpm"))
+        elif unit == MT_UNIT_DECIVOLT and "voltage" in name.lower():
+            kind = "psu" if name.lower().startswith("psu") else "volt"
+            specs.append(spec(f"mt{index}", _pretty(name), kind, oid, "deci_volt"))
         elif unit == MT_UNIT_STATUS:
             kind = "psu" if name.lower().startswith("psu") else "fan" if "fan" in name.lower() else "status"
             specs.append(spec(f"mt{index}", _pretty(name), kind, oid, "mt_status"))
@@ -187,6 +193,13 @@ def reading(item: dict[str, Any], raw: Any) -> dict[str, Any] | None:
         out["status"] = temp_status(value, item.get("warn"), item.get("crit"))
         if item.get("crit") is not None:
             out["max"] = item["crit"]
+    elif mode == "deci_volt":
+        volt = raw / 10
+        if volt < 0 or volt > 1000:
+            return None
+        out["value"] = round(volt, 1)
+        out["unit"] = "V"
+        out["status"] = "good" if volt >= MIN_SUPPLY_VOLT or out["kind"] != "psu" else "bad"
     elif mode == "rpm":
         out["value"] = raw
         out["unit"] = "rpm"

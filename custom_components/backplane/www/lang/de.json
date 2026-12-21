@@ -28,6 +28,7 @@
   "card.chip.path_drops_title": "Das Gerät lief weiter (Laufzeit unverändert), nur der Netzwerkpfad dorthin war unterbrochen",
   "card.chip.temp": "Temp.",
   "card.chip.fans": "Lüfter",
+  "card.chip.psu": "Netzteil",
   "card.chip.limit": "Grenze {value} °C",
 
   "card.offline.title": "OFFLINE",

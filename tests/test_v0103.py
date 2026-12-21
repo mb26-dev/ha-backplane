@@ -323,3 +323,14 @@ def test_stack_keeps_unit_in_label():
 def test_big_switch_keeps_banks_of_six():
     pos = positions(render([port(i, str(i)) for i in range(1, 25)]))
     assert pos[13][0] - pos[11][0] == 54 + 12
+
+
+def test_mikrotik_psu_voltages_ccr2004():
+    names, units, values = _mt_table([(7201, "psu1-voltage", 489, 3), (7202, "psu2-voltage", 464, 3), (7203, "psu3-voltage", 3, 3)])
+    specs = hw.mikrotik_specs(names, units, {})
+    out = [hw.reading(s, values[s["oid"]]) for s in specs]
+    assert [(o["name"], o["value"], o["unit"], o["kind"], o["status"]) for o in out] == [
+        ("PSU 1", 48.9, "V", "psu", "good"),
+        ("PSU 2", 46.4, "V", "psu", "good"),
+        ("PSU 3", 0.3, "V", "psu", "bad"),
+    ]
