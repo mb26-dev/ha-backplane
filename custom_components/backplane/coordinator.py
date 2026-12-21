@@ -235,6 +235,8 @@ class StaticInfo:
     # physical port description from the router-side bp-ports script
     ext_order: list[int] = field(default_factory=list)
     ext_virtual: dict[int, str] = field(default_factory=dict)
+    # ifIndex -> bp-ports ref (clients per port come from the script on OpenWrt)
+    ext_ref: dict[int, str] = field(default_factory=dict)
     ext_sfp: set[int] = field(default_factory=set)
     hr_cpus: list[int] = field(default_factory=list)
     # vendor hardware readings (temperatures, fans, PSUs) and CPU
@@ -414,6 +416,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else:
                 alias = _text(aliases.get((index,)))
             keep[index] = {"name": item["silk"], "alias": alias, "kind": "eth"}
+            info.ext_ref[index] = item["ref"]
             info.ext_order.append(index)
             if item["sfp"]:
                 info.ext_sfp.add(index)
@@ -755,6 +758,17 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 fdb.setdefault(if_index, [])
                 if mac not in fdb[if_index]:
                     fdb[if_index].append(mac)
+        if info.ext_ref:
+            # OpenWrt has no BRIDGE-MIB: the bp-ports script lists the clients per port
+            try:
+                described = await self._read_port_script()
+            except SnmpError:
+                described = []
+            by_ref = {item["ref"]: item for item in described}
+            for if_index, ref in info.ext_ref.items():
+                item = by_ref.get(ref)
+                if item and item.get("macs") and not fdb.get(if_index):
+                    fdb[if_index] = list(item["macs"])
         self._fdb = fdb
         arp_raw = await client.walk(IP_NET_TO_MEDIA_PHYS, max_repetitions=16)
         arp: dict[str, str] = {}

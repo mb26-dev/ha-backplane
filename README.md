@@ -469,7 +469,7 @@ uci commit snmpd && /etc/init.d/snmpd restart
 echo /usr/bin/bp-ports >> /etc/sysupgrade.conf
 ```
 
-Backplane picks the list up on the next refresh (or after reloading the device) and draws the ports in one row, in case order. Other routers can provide the same `bp-ports` output (`port|<ifname or switch:port>|<label>|<copper or sfp>|<link 1/0>|<speed Mbit>|<rx bytes>|<tx bytes>`).
+Backplane picks the list up on the next refresh (or after reloading the device) and draws the ports in one row, in case order. Other routers can provide the same `bp-ports` output (`port|<ifname or switch:port>|<label>|<copper or sfp>|<link 1/0>|<speed Mbit>|<rx bytes>|<tx bytes>|<client macs>`). The last field is optional: a comma separated list of the MACs seen on that port, for example the Wi-Fi stations of an access point (`iw dev <if> station dump`). OpenWrt's snmpd has no bridge forwarding table, so this is how clients show up on routers and APs.
 
 #### LLDP neighbours on OpenWrt
 

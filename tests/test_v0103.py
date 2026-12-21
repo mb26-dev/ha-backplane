@@ -334,3 +334,12 @@ def test_mikrotik_psu_voltages_ccr2004():
         ("PSU 2", 46.4, "V", "psu", "good"),
         ("PSU 3", 0.3, "V", "psu", "bad"),
     ]
+
+
+def test_bp_ports_client_macs():
+    rows = coordinator.parse_port_lines([
+        "port|phy0-ap0|WiFi 2.4|copper|1|0|10|20|AA:BB:CC:00:00:01,aa-bb-cc-00-00-02,bogus,aa:bb:cc:00:00:01",
+        "port|eth0|PoE|copper|1|1000|1|2",
+    ])
+    assert rows[0]["macs"] == ["aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"]
+    assert rows[1]["macs"] == []

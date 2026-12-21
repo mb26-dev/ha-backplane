@@ -137,7 +137,7 @@ def test_parse_port_lines_from_router_script():
     ports = mibs.parse_port_lines(lines)
     assert [p["silk"] for p in ports] == ["SFP+", "WAN/LAN1", "WAN/LAN2"]
     assert ports[0]["sfp"] is True and ports[0]["link"] is False and ports[0]["rx"] is None
-    assert ports[2] == {"ref": "switch0:0", "silk": "WAN/LAN2", "sfp": False, "link": True, "speed": 2500, "rx": 1000, "tx": 2000}
+    assert ports[2] == {"ref": "switch0:0", "silk": "WAN/LAN2", "sfp": False, "link": True, "speed": 2500, "rx": 1000, "tx": 2000, "macs": []}
 
 
 def test_extend_oid_encodes_name():

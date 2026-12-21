@@ -186,11 +186,18 @@ def lldp_suggestable(caps: Any) -> bool:
     return not caps[0] & (LLDP_CAP_WLAN_AP | LLDP_CAP_TELEPHONE)
 
 
+_MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
+
+
 def parse_port_lines(lines: list[str]) -> list[dict[str, Any]]:
     """Parse the output of the router-side ``bp-ports`` script.
 
     One line per physical port in front-panel order:
-    ``port|<ifname or switchN:P>|<silk label>|<copper|sfp>|<link 1/0>|<speed Mbit>|<rx bytes>|<tx bytes>``
+    ``port|<ifname or switchN:P>|<silk label>|<copper|sfp>|<link 1/0>|<speed Mbit>|<rx bytes>|<tx bytes>[|<macs>]``
+
+    The optional 9th field lists the client MACs seen on that port (comma
+    separated, e.g. Wi-Fi stations of an access point), because OpenWrt's
+    snmpd has no BRIDGE-MIB forwarding table.
     """
 
     def num(value: str) -> int | None:
@@ -202,7 +209,12 @@ def parse_port_lines(lines: list[str]) -> list[dict[str, Any]]:
         parts = line.strip().split("|")
         if len(parts) < 5 or parts[0] != "port" or not parts[1] or not parts[2]:
             continue
-        parts += [""] * (8 - len(parts))
+        parts += [""] * (9 - len(parts))
+        macs = []
+        for raw in parts[8].split(","):
+            mac = raw.strip().lower().replace("-", ":")
+            if _MAC.fullmatch(mac) and mac not in macs:
+                macs.append(mac)
         link = parts[4].strip()
         ports.append(
             {
@@ -213,6 +225,7 @@ def parse_port_lines(lines: list[str]) -> list[dict[str, Any]]:
                 "speed": num(parts[5]),
                 "rx": num(parts[6]),
                 "tx": num(parts[7]),
+                "macs": macs[:256],
             }
         )
     return ports
