@@ -319,6 +319,33 @@ def test_stack_keeps_unit_in_label():
     assert "Gi 1/0/1" in labels and "Gi 2/0/1" in labels
 
 
+# ------------------------------------------------------------------ issue #12 (Zyxel GS1900)
+
+
+@needs_node
+def test_plain_gigabitethernet_names_show_numbers():
+    ports = [port(i, f"GigabitEthernet{i}") for i in range(1, 25)]
+    labels = re.findall(r">([^<>]+)</text>\s*</g>", render(ports))
+    assert [l for l in labels if l.isdigit()][:24] == [str(i) for i in range(1, 25)]
+    assert "Gi 1" not in labels
+
+
+@needs_node
+def test_mixed_types_keep_prefix_when_numbers_clash():
+    ports = [port(i, f"GigabitEthernet{i}") for i in range(1, 9)] + [port(100 + i, f"TenGigabitEthernet{i}") for i in range(1, 3)]
+    labels = re.findall(r">([^<>]+)</text>\s*</g>", render(ports))
+    assert "1" in labels and "Te 1" in labels and "Te 2" in labels
+
+
+@needs_node
+def test_port_order_vertical_bottom():
+    ports = [port(i, str(i)) for i in range(1, 25)]
+    pos = positions(render(ports, {"port_order": "vertical_bottom"}))
+    assert pos[1][0] == pos[2][0] and pos[1][1] > pos[2][1]
+    normal = positions(render(ports))
+    assert normal[1][1] < normal[2][1]
+
+
 @needs_node
 def test_big_switch_keeps_banks_of_six():
     pos = positions(render([port(i, str(i)) for i in range(1, 25)]))

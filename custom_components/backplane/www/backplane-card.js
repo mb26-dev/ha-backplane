@@ -122,6 +122,7 @@ const I18N_EN = {
   "editor.port_order": "Port numbering",
   "editor.sfp_order": "SFP numbering",
   "editor.order_vertical": "Top to bottom (1 above 2)",
+  "editor.order_vertical_bottom": "Bottom to top (2 above 1)",
   "editor.order_horizontal": "Left to right (1-12 on top)",
   "editor.label_length": "Port label length (characters, default 9)",
   "editor.title": "Title",
@@ -285,15 +286,23 @@ const unitPortLabels = (ports) => {
   const out = new Map();
   const byType = new Map();
   for (const p of ports) {
-    const m = /^([A-Za-z]+)\s?(\d+\/(?:\d+\/)?)(\d+)$/.exec(shortPort(p.n || ""));
+    const m = /^([A-Za-z]+)\s?((?:\d+\/){0,2})(\d+)$/.exec(shortPort(p.n || ""));
     if (!m) continue;
     const key = m[1].toLowerCase();
     if (!byType.has(key)) byType.set(key, []);
     byType.get(key).push({ p, prefix: m[2], num: m[3] });
   }
-  for (const list of byType.values()) {
-    if (list.length < 2 || new Set(list.map((x) => x.prefix)).size !== 1) continue;
-    list.forEach((x) => out.set(x.p.i, x.num));
+  // "Gi 1" -> "1" too, but only while the bare numbers stay unique across types
+  const types = [...byType.values()]
+    .filter((list) => list.length >= 2 && new Set(list.map((x) => x.prefix)).size === 1)
+    .sort((a, b) => b.length - a.length);
+  const used = new Set();
+  for (const list of types) {
+    if (list.some((x) => used.has(x.num))) continue;
+    list.forEach((x) => {
+      out.set(x.p.i, x.num);
+      used.add(x.num);
+    });
   }
   return out;
 };
@@ -306,11 +315,13 @@ const panelLabel = (p, max = LABEL_LENGTH) =>
   /^wan/i.test(p.n) ? p.n.toUpperCase() : /^wan$/i.test(p.a || "") ? "WAN" : clip(shortPort(p.n), max);
 // font size that keeps a label of ``max`` characters inside one port pitch
 const labelFont = (max) => (max <= LABEL_LENGTH ? 10 : Math.max(6.5, Math.round((10 * LABEL_LENGTH * 10) / max) / 10));
-// port order on two-row panels: vertical = 1 above 2 (default), horizontal = 1..n/2 on top
-const ORDERS = ["vertical", "horizontal"];
+// port order on two-row panels: vertical = 1 above 2 (default), vertical_bottom = 2 above 1
+// (Zyxel GS1900, issue #12), horizontal = 1..n/2 on top
+const ORDERS = ["vertical", "vertical_bottom", "horizontal"];
 const portPos = (k, n, order) => {
   const cols = Math.ceil(n / 2);
   if (order === "horizontal") return k < cols ? { col: k, bottom: false } : { col: k - cols, bottom: true };
+  if (order === "vertical_bottom") return { col: Math.floor(k / 2), bottom: k % 2 === 0 };
   return { col: Math.floor(k / 2), bottom: k % 2 === 1 };
 };
 // QSFP / SFP28 / SFP+ cages: flagged by the device, or obvious from name / speed
@@ -1479,6 +1490,7 @@ class BackplaneCardEditor extends HTMLElement {
       })[schema.name] || schema.name;
     const orderOptions = [
       { value: "vertical", label: t("editor.order_vertical") },
+      { value: "vertical_bottom", label: t("editor.order_vertical_bottom") },
       { value: "horizontal", label: t("editor.order_horizontal") },
     ];
     const list = this._config.entities || (this._config.entity ? [this._config.entity] : []);

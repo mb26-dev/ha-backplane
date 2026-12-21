@@ -120,6 +120,7 @@
   "editor.port_order": "Port-Nummerierung",
   "editor.sfp_order": "SFP-Nummerierung",
   "editor.order_vertical": "Oben nach unten (1 über 2)",
+  "editor.order_vertical_bottom": "Unten nach oben (2 über 1)",
   "editor.order_horizontal": "Links nach rechts (1-12 oben)",
   "editor.label_length": "Länge der Port-Beschriftung (Zeichen, Standard 9)",
   "editor.title": "Titel",
