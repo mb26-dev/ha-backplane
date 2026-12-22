@@ -370,3 +370,28 @@ def test_bp_ports_client_macs():
     ])
     assert rows[0]["macs"] == ["aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"]
     assert rows[1]["macs"] == []
+
+
+# ------------------------------------------------------------------ reconfigure must not leak secrets
+
+
+def _flow_helpers():
+    import ast
+
+    src = (pathlib.Path(__file__).resolve().parent.parent / "custom_components/backplane/config_flow.py").read_text()
+    tree = ast.parse(src)
+    keep = [n for n in tree.body if (isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_SECRETS" for t in n.targets))
+            or (isinstance(n, ast.FunctionDef) and n.name in ("_public", "_keep_secrets"))]
+    ns = {"Any": object, "CONF_AUTH_PASSWORD": "auth_password", "CONF_PRIV_PASSWORD": "priv_password", "CONF_COMMUNITY": "community"}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "config_flow", "exec"), ns)
+    return ns
+
+
+def test_reconfigure_hides_and_keeps_secrets():
+    ns = _flow_helpers()
+    stored = {"host": "10.0.0.2", "auth_password": "old-auth-1", "priv_password": "old-priv-1", "community": "c0mm"}
+    assert ns["_public"](stored) == {"host": "10.0.0.2"}
+    merged = ns["_keep_secrets"]({"host": "10.0.0.2", "auth_password": "", "priv_password": "new-priv-1"}, stored)
+    assert merged["auth_password"] == "old-auth-1" and merged["priv_password"] == "new-priv-1" and merged["community"] == "c0mm"
+    src = (pathlib.Path(__file__).resolve().parent.parent / "custom_components/backplane/config_flow.py").read_text()
+    assert "defaults.get(CONF_AUTH_PASSWORD" not in src and "defaults.get(CONF_PRIV_PASSWORD" not in src

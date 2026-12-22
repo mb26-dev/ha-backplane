@@ -23,12 +23,12 @@
           "host": "Host / IP address",
           "port": "SNMP port",
           "snmp_version": "SNMP version",
-          "community": "Community (v2c)",
+          "community": "Community (v2c, empty = unchanged)",
           "v3_user": "User (v3)",
           "auth_protocol": "Auth protocol (v3)",
-          "auth_password": "Auth password (v3)",
+          "auth_password": "Auth password (v3, empty = unchanged)",
           "priv_protocol": "Privacy protocol (v3)",
-          "priv_password": "Privacy password (v3, empty = auth password)"
+          "priv_password": "Privacy password (v3, empty = unchanged)"
         }
       },
       "discovery_confirm": {

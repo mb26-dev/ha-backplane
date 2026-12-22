@@ -90,7 +90,25 @@ async def _probe(data: dict[str, Any]) -> dict[str, str]:
     return {"descr": text(values.get(SYS_DESCR)), "name": text(values.get(SYS_NAME))}
 
 
-def _schema(defaults: dict[str, Any], include_name: bool) -> vol.Schema:
+# never pre-filled into a form: anyone with admin access could read them there
+_SECRETS = (CONF_AUTH_PASSWORD, CONF_PRIV_PASSWORD, CONF_COMMUNITY)
+
+
+def _public(values: dict[str, Any]) -> dict[str, Any]:
+    """Form defaults without stored secrets."""
+    return {k: v for k, v in values.items() if k not in _SECRETS}
+
+
+def _keep_secrets(user_input: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """Reconfigure: an empty secret field keeps the stored value."""
+    merged = dict(user_input)
+    for key in _SECRETS:
+        if not (merged.get(key) or "").strip() and stored.get(key):
+            merged[key] = stored[key]
+    return merged
+
+
+def _schema(defaults: dict[str, Any], include_name: bool, keep_secrets: bool = False) -> vol.Schema:
     fields: dict[Any, Any] = {
         vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
         vol.Required(CONF_PORT, default=defaults.get(CONF_PORT, DEFAULT_PORT)): vol.All(
@@ -101,7 +119,9 @@ def _schema(defaults: dict[str, Any], include_name: bool) -> vol.Schema:
                 options=["v2c", "v3"], mode=SelectSelectorMode.LIST, translation_key="snmp_version"
             )
         ),
-        vol.Optional(CONF_COMMUNITY, default=defaults.get(CONF_COMMUNITY, DEFAULT_COMMUNITY)): str,
+        vol.Optional(
+            CONF_COMMUNITY, default="" if keep_secrets else defaults.get(CONF_COMMUNITY, DEFAULT_COMMUNITY)
+        ): str,
         vol.Optional(CONF_V3_USER, default=defaults.get(CONF_V3_USER, "")): str,
         vol.Optional(CONF_AUTH_PROTOCOL, default=defaults.get(CONF_AUTH_PROTOCOL, "sha")): SelectSelector(
             SelectSelectorConfig(
@@ -110,7 +130,7 @@ def _schema(defaults: dict[str, Any], include_name: bool) -> vol.Schema:
                 translation_key="auth_protocol",
             )
         ),
-        vol.Optional(CONF_AUTH_PASSWORD, default=defaults.get(CONF_AUTH_PASSWORD, "")): _PASSWORD,
+        vol.Optional(CONF_AUTH_PASSWORD, default=""): _PASSWORD,
         vol.Optional(CONF_PRIV_PROTOCOL, default=defaults.get(CONF_PRIV_PROTOCOL, "aes")): SelectSelector(
             SelectSelectorConfig(
                 options=["none", "aes", "des"],
@@ -118,7 +138,7 @@ def _schema(defaults: dict[str, Any], include_name: bool) -> vol.Schema:
                 translation_key="priv_protocol",
             )
         ),
-        vol.Optional(CONF_PRIV_PASSWORD, default=defaults.get(CONF_PRIV_PASSWORD, "")): _PASSWORD,
+        vol.Optional(CONF_PRIV_PASSWORD, default=""): _PASSWORD,
     }
     if include_name:
         fields[vol.Optional(CONF_NAME, default=defaults.get(CONF_NAME, ""))] = str
@@ -189,14 +209,14 @@ class BackplaneConfigFlow(ConfigFlow, domain=DOMAIN):
                         title=title, data=data, options={CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL}
                     )
         return self.async_show_form(
-            step_id="user", data_schema=_schema(user_input or {}, True), errors=errors
+            step_id="user", data_schema=_schema(_public(user_input or {}), True), errors=errors
         )
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            data, errors = _clean(user_input)
+            data, errors = _clean(_keep_secrets(user_input, dict(entry.data)))
             if not errors:
                 new_id = f"{data[CONF_HOST]}:{data[CONF_PORT]}"
                 if new_id != entry.unique_id:
@@ -207,7 +227,7 @@ class BackplaneConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_update_reload_and_abort(entry, unique_id=new_id, data=data)
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=_schema(user_input or dict(entry.data), False),
+            data_schema=_schema(_public(user_input or dict(entry.data)), False, keep_secrets=True),
             errors=errors,
         )
 
@@ -279,7 +299,7 @@ class BackplaneConfigFlow(ConfigFlow, domain=DOMAIN):
         }
         return self.async_show_form(
             step_id="discovery_credentials",
-            data_schema=_schema(user_input or defaults, False),
+            data_schema=_schema(_public(user_input or defaults), False),
             description_placeholders={"name": found["name"]},
             errors=errors,
         )
