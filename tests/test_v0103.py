@@ -395,3 +395,25 @@ def test_reconfigure_hides_and_keeps_secrets():
     assert merged["auth_password"] == "old-auth-1" and merged["priv_password"] == "new-priv-1" and merged["community"] == "c0mm"
     src = (pathlib.Path(__file__).resolve().parent.parent / "custom_components/backplane/config_flow.py").read_text()
     assert "defaults.get(CONF_AUTH_PASSWORD" not in src and "defaults.get(CONF_PRIV_PASSWORD" not in src
+
+
+def test_mikrotik_ccr2004_passive_walk():
+    # issue #9: CCR2004-16G-2S+PC, real walk incl. the legacy scalars next to the gauge table
+    names, units, values = _mt_table([(17, "cpu-temperature", 43, 1), (7101, "board-temperature1", 34, 1),
+                                      (7201, "psu1-voltage", 489, 3), (7202, "psu2-voltage", 463, 3)])
+    scalars = {hw.MT_CPU_TEMP: 430, hw.MT_HEALTH + (14, 0): 1200}
+    specs = hw.mikrotik_specs(names, units, scalars)
+    out = [hw.reading(s, values[s["oid"]]) for s in specs]
+    assert [(o["name"], o["value"], o["unit"]) for o in out] == [
+        ("CPU temperature", 43, "°C"),
+        ("Board temperature 1", 34, "°C"),
+        ("PSU 1", 48.9, "V"),
+        ("PSU 2", 46.3, "V"),
+    ]
+    assert all(o["status"] == "good" for o in out)
+
+
+def test_mikrotik_crs309_only_cpu():
+    names, units, values = _mt_table([(17, "cpu-temperature", 29, 1)])
+    specs = hw.mikrotik_specs(names, units, {hw.MT_CPU_TEMP: 290})
+    assert [s["name"] for s in specs] == ["CPU temperature"]

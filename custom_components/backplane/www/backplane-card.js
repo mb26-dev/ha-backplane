@@ -878,7 +878,7 @@ class BackplaneCard extends HTMLElement {
       ...temps.map((s) => {
         const label = /^temperature/i.test(s.name)
           ? s.name.replace(/^temperature/i, this._t("card.chip.temp"))
-          : `${this._t("card.chip.temp")} ${s.name.replace(/\s*temperature$/i, "")}`;
+          : `${this._t("card.chip.temp")} ${s.name.replace(/\s*temperature(\s+\d+)?$/i, "$1")}`;
         const color = s.status === "bad" ? "#ff8a80" : s.status === "warning" ? "#ffb300" : null;
         return `<span class="chip ${s.status === "bad" ? "bad" : ""}" title="${esc(s.name)}${s.max != null ? ` \u00b7 ${esc(this._t("card.chip.limit", { value: s.max }))}` : ""}">${esc(label)} <b${color ? ` style="color:${color}"` : ""}>${esc(fmtSensor(s))}</b></span>`;
       }),

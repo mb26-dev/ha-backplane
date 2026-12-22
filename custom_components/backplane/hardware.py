@@ -7,6 +7,7 @@ Pure helpers so the parsing can be tested against real walks:
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 Oid = tuple[int, ...]
@@ -72,9 +73,12 @@ def _pretty(name: str) -> str:
             return f"{label} {num}"
     if low == "fan-state":
         return "Fans"
-    if low.endswith("-temperature"):
-        head = n[: -len("-temperature")]
-        return f"{head.upper() if len(head) <= 4 else head.capitalize()} temperature"
+    # 'cpu-temperature' -> 'CPU temperature', 'board-temperature1' -> 'Board temperature 1'
+    match = re.fullmatch(r"(.+)-temperature(\d*)", n, re.IGNORECASE)
+    if match:
+        head, number = match.group(1), match.group(2)
+        text = f"{head.upper() if len(head) <= 4 else head.capitalize()} temperature"
+        return f"{text} {number}" if number else text
     return n.replace("-", " ").replace("_", " ").capitalize()
 
 
