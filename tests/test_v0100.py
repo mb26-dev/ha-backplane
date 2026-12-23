@@ -151,3 +151,49 @@ def test_only_wan_ports_with_link_carry_the_uplink():
     r = run(states=states, config={"entities": ["sensor.gw_backplane"]})
     wan = [e for e in r["edges"] if e["kind"] == "wan"]
     assert len(wan) == 1 and wan[0]["down"] is False
+
+
+# ------------------------------------------------------------------ WAN port used as LAN port (issue #18)
+
+
+def wan_map(nb=None, other=None, **item):
+    states = {
+        "sensor.ap": dev("ap-01", [port(1, "wan", **({"nb": nb} if nb else {})), port(2, "lan1")], descr="Linux ap-01 6.12 OpenWrt"),
+        "sensor.sw": dev("sw-02", [port(1, "1", **({"nb": other} if other else {}))]),
+    }
+    r = run(states, {"entities": [{"entity": "sensor.ap", **item}, "sensor.sw"]})
+    return {n["id"] for n in r["nodes"]}, {e["id"]: e["kind"] for e in r["edges"]}
+
+
+LINK = "d:sensor.ap|d:sensor.sw"
+
+
+def test_wan_port_with_polled_neighbour_is_a_link():
+    nodes, edges = wan_map(nb={"name": "sw-02", "port": "1"})
+    assert edges == {LINK: "lldp"} and "i:d:sensor.ap" not in nodes
+
+
+def test_wan_port_seen_only_from_the_other_side():
+    nodes, edges = wan_map(other={"name": "ap-01", "port": "wan"})
+    assert edges == {LINK: "lldp"} and "i:d:sensor.ap" not in nodes
+
+
+def test_wan_port_to_isp_router_puts_internet_above_it():
+    nodes, edges = wan_map(nb={"name": "isp-box", "ip": "10.1.1.1", "descr": "FRITZ!Box 6490 Cable"})
+    assert "i:d:sensor.ap" not in nodes and {"x:10.1.1.1", "i:x:10.1.1.1"} <= nodes
+    assert sorted(edges.values()) == ["lldp", "uplink"]
+
+
+def test_wan_port_without_known_neighbour_stays_internet():
+    for nb in (None, {"name": "olt-7", "port": "x"}):
+        nodes, edges = wan_map(nb=nb)
+        assert "i:d:sensor.ap" in nodes and list(edges.values()) == ["wan"]
+
+
+def test_internet_option_overrides_lldp():
+    nodes, _ = wan_map(nb={"name": "sw-02", "port": "1"}, internet=True)
+    assert "i:d:sensor.ap" in nodes
+    nodes, edges = wan_map(internet=False)
+    assert "i:d:sensor.ap" not in nodes and not edges
+    nodes, edges = wan_map(nb={"name": "olt-7", "port": "x"}, internet=False)
+    assert list(edges.values()) == ["lldp"]

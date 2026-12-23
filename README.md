@@ -349,6 +349,14 @@ vpn:
 | `details` | `false` hides the details panel |
 | `style`, `accent_color`, `glow`, … | the same appearance options as the switch card |
 
+The internet sits on the port called `wan`, unless LLDP shows another device of the map or an ISP router on it (a router used as switch or access point). If LLDP cannot tell, set it per device:
+
+```yaml
+entities:
+  - entity: sensor.ap_01_backplane
+    internet: false     # the WAN port is a normal LAN link; true = always draw the internet there
+```
+
 On phones the sites are stacked and the details panel moves below the map.
 
 ## Card

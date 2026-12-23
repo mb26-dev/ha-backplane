@@ -1837,6 +1837,7 @@ function buildMapGraph(hass, config) {
       conn,
       totals: a.totals || {},
       ports,
+      internet: typeof item.internet === "boolean" ? item.internet : null,
       router: ports.some((p) => p.k === "eth" && isWanPort(p)) || /router|openwrt/i.test(`${sys.model} ${sys.descr}`),
     });
     addAlias(item.name, id);
@@ -1860,8 +1861,23 @@ function buildMapGraph(hass, config) {
     }
   };
 
-  for (const dev of [...nodes.values()]) {
-    if (dev.kind !== "device") continue;
+  const findNode = (nb) => {
+    const name = String((nb && nb.name) || "");
+    return alias.get(name.toLowerCase()) || alias.get(shortHost(name).toLowerCase()) || alias.get(String((nb && nb.ip) || "").toLowerCase());
+  };
+  const devices = [...nodes.values()];
+  // A port called "wan" is not always the uplink: a router used as switch or access point has it
+  // plugged into the LAN (issue #18). LLDP decides: a polled device or an ISP router on that port,
+  // seen from either side, is the neighbour. `internet: true | false` per device overrides it.
+  const wanIsLan = (dev, p) => {
+    if (dev.internet != null) return !dev.internet;
+    const target = p.nb && (p.nb.name || p.nb.ip) ? findNode(p.nb) : null;
+    if (target && target !== dev.id) return true;
+    if (p.nb && !target && MAP_GATEWAY_RE.test(`${p.nb.name || ""} ${p.nb.descr || ""}`)) return true;
+    return devices.some((o) => o.id !== dev.id && o.ports.some((q) => q.nb && String(q.nb.port || "").toLowerCase() === String(p.n).toLowerCase() && findNode(q.nb) === dev.id));
+  };
+
+  for (const dev of devices) {
     // a router can have several WAN-capable ports; only the ones with link carry the uplink
     const wans = dev.ports.filter((p) => p.k === "eth" && isWanPort(p));
     const wanUsed = wans.some((p) => p.up) ? wans.filter((p) => p.up) : wans.slice(0, 1);
@@ -1869,6 +1885,8 @@ function buildMapGraph(hass, config) {
       if (p.k !== "eth") continue;
       if (isWanPort(p)) {
         if (!wanUsed.includes(p)) continue;
+      }
+      if (isWanPort(p) && !wanIsLan(dev, p)) {
         const iid = `i:${dev.id}`;
         nodes.set(iid, { id: iid, kind: "internet", site: dev.site, name: "Internet", sub: `${panelLabel(p)} · ${speedLabel(p.spd, hass)}`, up: true });
         addLink(dev.id, iid, p, "wan", "");
@@ -1876,7 +1894,7 @@ function buildMapGraph(hass, config) {
       }
       if (!p.nb || !(p.nb.name || p.nb.ip)) continue;
       const nbName = String(p.nb.name || "");
-      let target = alias.get(nbName.toLowerCase()) || alias.get(shortHost(nbName).toLowerCase()) || alias.get(String(p.nb.ip || "").toLowerCase());
+      let target = findNode(p.nb);
       if (target === dev.id) continue;
       if (!target) {
         target = `x:${String(p.nb.ip || nbName).toLowerCase()}`;
