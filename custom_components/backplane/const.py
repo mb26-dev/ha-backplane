@@ -59,6 +59,8 @@ IF_HC_OUT_OCTETS = (1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 10)
 IF_HIGH_SPEED = (1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 15)
 IF_ALIAS = (1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 18)
 IF_STACK_STATUS = (1, 3, 6, 1, 2, 1, 31, 1, 2, 1, 3)
+# IEEE8023-LAG-MIB dot3adAggPortAttachedAggID: aggregator ifIndex per member port
+DOT3AD_AGG_PORT_ATTACHED_AGG_ID = (1, 2, 840, 10006, 300, 43, 1, 2, 1, 1, 13)
 
 IFTYPE_ETHERNET = {6, 62, 69, 117}
 

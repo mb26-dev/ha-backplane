@@ -77,6 +77,7 @@ from .const import (
     IF_OPER_STATUS,
     IF_OUT_ERRORS,
     IF_STACK_STATUS,
+    DOT3AD_AGG_PORT_ATTACHED_AGG_ID,
     IF_TYPE,
     IFTYPE_ETHERNET,
     IFTYPE_LAG,
@@ -122,6 +123,8 @@ from .mibs import (
     VIRTUAL_NIC,
     VLAN_IF,
     fix_speed,
+    lacp_members,
+    lag_speed,
     mikrotik_optics,
     parse_descr,
     parse_port_lines,
@@ -534,6 +537,14 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if higher in info.ports and info.ports[higher]["kind"] == "lag":
                 if lower in info.ports and info.ports[lower]["kind"] == "eth":
                     info.lag_members.setdefault(higher, []).append(lower)
+        # fallback: IEEE8023-LAG-MIB when ifStackTable does not link the members (issue #17)
+        if any(p["kind"] == "lag" for p in info.ports.values()):
+            try:
+                attached = await client.walk(DOT3AD_AGG_PORT_ATTACHED_AGG_ID)
+            except SnmpError:
+                attached = {}
+            for agg, members in lacp_members(attached, info.ports, info.lag_members).items():
+                info.lag_members.setdefault(agg, []).extend(m for m in members if m not in info.lag_members.get(agg, []))
         for members in info.lag_members.values():
             members.sort()
 
@@ -1109,6 +1120,11 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # trunk members carry the VLANs of their trunk
         by_name = {p["n"]: p for p in ports}
+        # a trunk is as fast as its active members together (issue #17)
+        for port in ports:
+            if port["k"] == "lag" and port["up"] and port.get("mem"):
+                speeds = [by_name[m]["spd"] for m in port["mem"] if m in by_name and by_name[m]["up"]]
+                port["spd"] = lag_speed(port["spd"], speeds)
         for port in ports:
             if port["k"] != "lag":
                 continue

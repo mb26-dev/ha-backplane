@@ -125,6 +125,9 @@ const I18N_EN = {
   "editor.order_vertical_bottom": "Bottom to top (2 above 1)",
   "editor.order_horizontal": "Left to right (1-12 on top)",
   "editor.label_length": "Port label length (characters, default 9)",
+  "editor.port_label": "Port label",
+  "editor.port_label_name": "Interface name (Gi 2)",
+  "editor.port_label_alias": "Port name, else switch description",
   "editor.title": "Title",
   "editor.layout": "Layout",
   "editor.layout_vertical": "Tree, top down",
@@ -311,6 +314,8 @@ const labelLength = (value) => {
   const n = Math.round(Number(value));
   return Number.isFinite(n) && n >= 3 ? Math.min(n, 24) : LABEL_LENGTH;
 };
+// front label source (issue #16): name (default) or alias = port_names, then ifAlias, then name
+const LABEL_SOURCES = ["name", "alias"];
 const panelLabel = (p, max = LABEL_LENGTH) =>
   /^wan/i.test(p.n) ? p.n.toUpperCase() : /^wan$/i.test(p.a || "") ? "WAN" : clip(shortPort(p.n), max);
 // font size that keeps a label of ``max`` characters inside one port pitch
@@ -1079,6 +1084,12 @@ class BackplaneCard extends HTMLElement {
     const portOrder = this._order(item, "port_order");
     const sfpOrder = this._order(item, "sfp_order");
     const maxLabel = labelLength(item.label_length ?? this._config.label_length);
+    const useAlias = String(item.port_label ?? this._config.port_label ?? "name").toLowerCase() === "alias";
+    const frontLabel = (port) => {
+      const alias = String(port.a || "").trim();
+      if (useAlias && alias && !isWanPort(port)) return clip(alias, maxLabel);
+      return unitLabel.get(port.i) ?? panelLabel(port, maxLabel);
+    };
     // "Gi 1/0/7" -> "7" when every port of that type sits on the same unit/slot
     const unitLabel = unitPortLabels(copper.concat(fiber));
     // grid position of every copper port on the full panel
@@ -1232,7 +1243,7 @@ class BackplaneCard extends HTMLElement {
           }/>
           <g ${flip}>${socket}${linkLed}${actLed}${utilBar}</g>
           ${bolt}${nbDot}${disabledX}${vlanFill}
-          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="${labelFont(maxLabel)}" ${isWan ? 'font-weight="700"' : ""}>${esc(unitLabel.get(port.i) ?? panelLabel(port, maxLabel))}</text>
+          <text x="${PW / 2}" y="${labelY}" text-anchor="middle" fill="${isWan ? "#40c4ff" : up ? "#e0e0e0" : "#777"}" font-size="${labelFont(maxLabel)}" ${isWan ? 'font-weight="700"' : ""}>${esc(frontLabel(port))}</text>
         </g>`;
     };
 
@@ -1487,6 +1498,7 @@ class BackplaneCardEditor extends HTMLElement {
         port_order: t("editor.port_order"),
         sfp_order: t("editor.sfp_order"),
         label_length: t("editor.label_length"),
+        port_label: t("editor.port_label"),
       })[schema.name] || schema.name;
     const orderOptions = [
       { value: "vertical", label: t("editor.order_vertical") },
@@ -1507,6 +1519,18 @@ class BackplaneCardEditor extends HTMLElement {
           { name: "port_order", selector: { select: { mode: "dropdown", options: orderOptions } } },
           { name: "sfp_order", selector: { select: { mode: "dropdown", options: orderOptions } } },
           { name: "label_length", selector: { number: { min: 3, max: 24, step: 1, mode: "box" } } },
+          {
+            name: "port_label",
+            selector: {
+              select: {
+                mode: "dropdown",
+                options: [
+                  { value: "name", label: t("editor.port_label_name") },
+                  { value: "alias", label: t("editor.port_label_alias") },
+                ],
+              },
+            },
+          },
         ],
       },
       {
@@ -1562,6 +1586,7 @@ class BackplaneCardEditor extends HTMLElement {
       port_order: this._config.port_order || "vertical",
       sfp_order: this._config.sfp_order || "vertical",
       label_length: this._config.label_length,
+      port_label: this._config.port_label || "name",
       style: this._config.style || "gold",
       glow: typeof this._config.glow === "string" ? this._config.glow : this._config.glow === false ? "none" : "",
     };
@@ -1586,6 +1611,8 @@ class BackplaneCardEditor extends HTMLElement {
       if (ORDERS.includes(value[key]) && value[key] !== "vertical") config[key] = value[key];
       else delete config[key];
     }
+    if (LABEL_SOURCES.includes(value.port_label) && value.port_label !== "name") config.port_label = value.port_label;
+    else delete config.port_label;
     if (value.label_length === undefined || value.label_length === null || value.label_length === "" || Number(value.label_length) === LABEL_LENGTH) delete config.label_length;
     else config.label_length = labelLength(value.label_length);
     for (const key of APPEARANCE_KEYS) {

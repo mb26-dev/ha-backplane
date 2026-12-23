@@ -417,3 +417,34 @@ def test_mikrotik_crs309_only_cpu():
     names, units, values = _mt_table([(17, "cpu-temperature", 29, 1)])
     specs = hw.mikrotik_specs(names, units, {hw.MT_CPU_TEMP: 290})
     assert [s["name"] for s in specs] == ["CPU temperature"]
+
+
+# ------------------------------------------------------------------ issues #16 / #17 (Zyxel GS1900-24E)
+
+
+@needs_node
+def test_port_label_alias_option():
+    ports = [port(i, f"GigabitEthernet{i}") for i in range(1, 9)]
+    ports[1]["a"] = "NAS uplink"
+    ports[0]["a"] = ""
+    labels = re.findall(r">([^<>]+)</text>\s*</g>", render(ports))
+    assert "2" in labels and "NAS upl\u2026" not in labels
+    alias = re.findall(r">([^<>]+)</text>\s*</g>", render(ports, {"port_label": "alias"}))
+    assert "NAS upli\u2026" in alias and "1" in alias
+    per_device = re.findall(r">([^<>]+)</text>\s*</g>", render(ports, {}, item={"entity": "sensor.demo", "port_label": "alias", "label_length": 12}))
+    assert "NAS uplink" in per_device
+
+
+def test_lacp_members_fallback():
+    ports = {1: {"kind": "eth"}, 2: {"kind": "eth"}, 3: {"kind": "eth"}, 100: {"kind": "lag"}, 101: {"kind": "lag"}}
+    attached = {(1,): 100, (2,): 100, (3,): 0, (4,): 100, (100,): 100, (5,): 999}
+    assert coordinator.lacp_members(attached, ports, {}) == {100: [1, 2]}
+    # ifStackTable already knew port 1: only the missing member is added
+    assert coordinator.lacp_members(attached, ports, {100: [1]}) == {100: [2]}
+    assert coordinator.lacp_members({}, ports, {}) == {}
+
+
+def test_lag_speed_sums_active_members():
+    assert coordinator.lag_speed(1000, [1000, 1000]) == 2000
+    assert coordinator.lag_speed(2000, [1000, 0]) == 2000
+    assert coordinator.lag_speed(0, []) == 0

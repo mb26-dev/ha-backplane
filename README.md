@@ -51,7 +51,7 @@
 - **Network map** - all Backplane devices in one live diagram, built automatically from LLDP and the MAC tables: tree from the internet uplink down, links coloured by load and drawn thicker for faster speeds, trunks as double lines with a badge, moving dots for live traffic, offline devices kept in place with a red dashed link, endpoints grouped per device, several sites with a VPN link between them, zoom, drag, PNG/SVG export with a "hide names" switch
 - **Front panel** - every port drawn like the real switch (odd/even rows, SFP/SFP+/QSFP cages, long interface names shortened like the CLI: `Fo 0/0`, `Te 0/24`, `Gi 1/0/1`, `sfp+12`), port numbering top to bottom, bottom to top or left to right, plain port numbers when all ports share one prefix, link LED coloured by speed (10M / 100M / 1G / 2.5G / 5G / 10G / 25G / 40G / 100G, the legend lists only the speeds in use), activity LED blinking with real traffic, utilisation bar per port
 - **PoE** - budget bar, powered ports with a bolt icon and per-port watts (HP/Aruba ProCurve)
-- **Trunks** - static and LACP trunks (ifStackTable) highlighted around their member ports
+- **Trunks** - static and LACP trunks highlighted around their member ports (ifStackTable, with IEEE8023-LAG-MIB as fallback for switches like the Zyxel GS1900), trunk speed is the sum of its active members
 - **LLDP** - neighbours per port (name and remote port), shown on the panel and in a list
 - **Who is on which port** - the switch MAC table is matched with the devices Home Assistant already knows (and with the ARP table of a router), so a port shows *omv-qnap* instead of just *1 Gbit*
 - **Topology** - devices in one card that see each other via LLDP are connected with an animated link line (ports, speed, live traffic)
@@ -367,6 +367,7 @@ entities:
 | `sfp_ports` | number of SFP ports at the end (auto: 4 for 28/52-port switches) |
 | `port_order` | `vertical` (default, 1 above 2 like most switches), `vertical_bottom` (2 above 1, e.g. Zyxel GS1900) or `horizontal` (1-12 on top, 13-24 below) |
 | `sfp_order` | the same for the SFP cages |
+| `port_label` | `name` (default, interface name like `Gi 2`) or `alias` (`port_names`, else the description set on the switch, else the interface name). WAN ports keep their label |
 | `label_length` | characters of a port label before it is shortened (default 9); longer labels get a smaller font, the full name is always in the tooltip |
 | `topology` | `false` hides the link diagram between devices |
 | `style` | `gold` (default), `theme` (follows your Home Assistant theme: card background, border, radius, shadow and primary colour) or `minimal` (no frame, no glow) |

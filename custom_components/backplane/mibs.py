@@ -311,3 +311,34 @@ def parse_descr(descr: str) -> tuple[str, str, str]:
     if hp:
         model = hp.group(2)
     return manufacturer, model, firmware
+
+
+def lacp_members(
+    attached: dict[tuple[int, ...], Any], ports: dict[int, dict[str, Any]], known: dict[int, list[int]]
+) -> dict[int, list[int]]:
+    """LAG membership from dot3adAggPortAttachedAggID (issue #17).
+
+    Fallback for switches whose ifStackTable does not link trunk and members
+    (Zyxel GS1900). Adds only ports that are not a member yet; zero, unknown
+    aggregators and self references are ignored.
+    """
+    taken = {m for members in known.values() for m in members}
+    found: dict[int, list[int]] = {}
+    for suffix, agg in sorted(attached.items()):
+        if not suffix or not isinstance(agg, int) or agg <= 0:
+            continue
+        member = suffix[0]
+        if member == agg or member in taken:
+            continue
+        if ports.get(agg, {}).get("kind") != "lag" or ports.get(member, {}).get("kind") != "eth":
+            continue
+        found.setdefault(agg, [])
+        if member not in found[agg]:
+            found[agg].append(member)
+    return found
+
+
+def lag_speed(lag_speed_mbit: int, member_speeds: list[int]) -> int:
+    """Aggregate capacity: the sum of active members when the switch reports less."""
+    total = sum(s for s in member_speeds if s > 0)
+    return max(lag_speed_mbit, total)
