@@ -448,3 +448,67 @@ def test_lag_speed_sums_active_members():
     assert coordinator.lag_speed(1000, [1000, 1000]) == 2000
     assert coordinator.lag_speed(2000, [1000, 0]) == 2000
     assert coordinator.lag_speed(0, []) == 0
+
+
+# ------------------------------------------------------------------ issue #12 (Dell S6000 breakout)
+
+
+def s6000(split=(24, 108, 116, 124)):
+    """32 QSFP cages, numbered in steps of four; a split cage has four 10G ports."""
+    out = []
+    for base in range(0, 128, 4):
+        if base in split:
+            out += [port(1000 + base + k, f"TenGigabitEthernet 0/{base + k}") for k in range(4)]
+        else:
+            out.append(port(1000 + base, f"fortyGigE 0/{base}"))
+    return out
+
+
+@needs_node
+@pytest.mark.parametrize("split", [(24, 108, 116, 124), (0, 4)])
+def test_ftos_breakout_is_one_cage(split):
+    svg = render(s6000(split))
+    pos = positions(svg)
+    assert len(pos) == 32 + 3 * len(split)  # every lane stays selectable
+    base = 1000 + split[0]
+    xs = [pos[base + k][0] for k in range(4)]
+    assert xs == sorted(xs) and xs[3] - xs[0] < 46
+    assert len({pos[base + k][1] for k in range(4)}) == 1
+    # 16 columns, two rows, nothing else moved
+    assert pos[1000 + 8][0] == pos[1000 + 12][0]
+    labels = re.findall(r">(\d+)</text>", svg)
+    assert labels == [str(n) for n in range(0, 128, 4)]
+
+
+@needs_node
+def test_all_cage_switch_accepts_sfp_order():
+    for key in ("sfp_order", "port_order"):
+        pos = positions(render(s6000(), {key: "vertical_bottom"}))
+        assert pos[1000][0] == pos[1004][0] and pos[1000][1] > pos[1004][1]
+
+
+@needs_node
+def test_native_10g_ports_are_not_grouped():
+    # S4810: 48x 10G in front of 4x 40G uses the same names
+    ports = [port(i, f"TenGigabitEthernet 0/{i}") for i in range(48)] + [port(i, f"fortyGigE 0/{i}") for i in (48, 52, 56, 60)]
+    pos = positions(render(ports))
+    assert pos[4][0] - pos[2][0] == 54 and pos[0][0] == pos[1][0]
+    # no 40G port at all
+    pos = positions(render([port(i, f"TenGigabitEthernet 0/{i}") for i in range(24)]))
+    assert pos[0][0] == pos[1][0]
+
+
+@needs_node
+def test_channel_suffix_breakout():
+    ports = [port(i, f"et-0/0/{i}") for i in range(8)] + [port(20 + k, f"xe-0/0/8:{k}") for k in range(4)]
+    svg = render(ports)
+    pos = positions(svg)
+    assert pos[23][0] - pos[20][0] < 46 and pos[23][1] == pos[20][1]
+    assert ">xe-0/0/8</text>" in svg
+
+
+@needs_node
+def test_breakout_phone_banks_keep_every_lane():
+    ports = s6000()
+    first, second = positions(render(ports, part=1)), positions(render(ports, part=2))
+    assert set(first) | set(second) == {p["i"] for p in ports} and not set(first) & set(second)

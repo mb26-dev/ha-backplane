@@ -329,9 +329,52 @@ const portPos = (k, n, order) => {
   if (order === "vertical_bottom") return { col: Math.floor(k / 2), bottom: k % 2 === 0 };
   return { col: Math.floor(k / 2), bottom: k % 2 === 1 };
 };
+// Breakout: one QSFP cage split into 2-4 lanes is drawn as one cage (issue #12).
+// - "xe-0/0/4:0" ... ":3": the channel suffix is explicit
+// - Dell FTOS: "fortyGigE 0/124" becomes "TenGigabitEthernet 0/124" ... "0/127". Native 10G
+//   ports use the same names, so a block of four only counts next to 40G/100G ports numbered in
+//   steps of four; in front of the first one only while the cages outnumber those blocks.
+const groupBreakouts = (ports) => {
+  const groups = new Map(); // first port index -> lanes
+  const names = new Set(ports.map((p) => p.n));
+  const channels = new Map();
+  const ftos = new Map();
+  for (const p of ports) {
+    const ch = /^(.*\d):(\d)$/.exec(p.n || "");
+    if (ch && !names.has(ch[1])) {
+      if (!channels.has(ch[1])) channels.set(ch[1], []);
+      channels.get(ch[1]).push(p);
+      continue;
+    }
+    const m = /^(Te|Tf|Fo|Hu) ((?:\d+\/)+)(\d+)$/.exec(shortPort(p.n || ""));
+    if (!m) continue;
+    if (!ftos.has(m[2])) ftos.set(m[2], { wide: [], lanes: new Map() });
+    const unit = ftos.get(m[2]);
+    if (m[1] === "Fo" || m[1] === "Hu") unit.wide.push(Number(m[3]));
+    else unit.lanes.set(Number(m[3]), p);
+  }
+  for (const [base, lanes] of channels) {
+    if (lanes.length >= 2 && lanes.length <= 4) groups.set(lanes[0].i, { lanes, n: base });
+  }
+  for (const { wide, lanes } of ftos.values()) {
+    if (!wide.length || wide.some((n) => n % 4)) continue;
+    const first = Math.min(...wide);
+    const starts = [...lanes.keys()].filter((n) => n % 4 === 0 && [1, 2, 3].every((k) => lanes.has(n + k)));
+    const leading = starts.filter((n) => n < first).length;
+    for (const n of starts) {
+      if (n < first && leading > wide.length) continue;
+      const list = [0, 1, 2, 3].map((k) => lanes.get(n + k));
+      groups.set(list[0].i, { lanes: list, n: list[0].n });
+    }
+  }
+  if (!groups.size) return ports;
+  const inner = new Set([...groups.values()].flatMap((g) => g.lanes.slice(1).map((p) => p.i)));
+  return ports.filter((p) => !inner.has(p.i)).map((p) => (groups.has(p.i) ? { ...p, ...groups.get(p.i) } : p));
+};
 // QSFP / SFP28 / SFP+ cages: flagged by the device, or obvious from name / speed
 const isCagePort = (p) =>
   !!p.f ||
+  !!p.lanes ||
   (/^(hu|fi|fo|tf|te)\s?\d/i.test(shortPort(p.n)) && !/base-?t/i.test(p.a || "")) ||
   /^q?sfp(\+|28|56)?[-\d]/i.test(shortPort(p.n)) ||
   (p.spd || 0) >= 25000;
@@ -1015,13 +1058,14 @@ class BackplaneCard extends HTMLElement {
   _layout(item, eth, row = false) {
     // device describes its own front panel (bp-ports): one row in that order
     if (row) return { copper: eth, fiber: [] };
+    eth = groupBreakouts(eth);
     if (eth.some((p) => p.f)) {
       return { copper: eth.filter((p) => !p.f), fiber: eth.filter((p) => p.f) };
     }
     const cages = eth.filter(isCagePort);
     if (cages.length && item.sfp_ports == null && this._config.sfp_ports == null) {
       // mostly cages (spine / ToR switch): keep the port order, draw each as a cage
-      if (cages.length * 2 >= eth.length) return { copper: eth, fiber: [] };
+      if (cages.length * 2 >= eth.length) return { copper: eth, fiber: [], cages: true };
       return { copper: eth.filter((p) => !isCagePort(p)), fiber: cages };
     }
     let sfp = item.sfp_ports ?? this._config.sfp_ports;
@@ -1077,11 +1121,13 @@ class BackplaneCard extends HTMLElement {
 
   _renderPanel(item, sys, eth, lagColor, selected, sensors, poe, part, bare = false) {
     const row = sys.layout === "row";
-    let { copper, fiber } = this._layout(item, eth, row);
+    let { copper, fiber, cages } = this._layout(item, eth, row);
     const compact = part > 0;
     const fiberAll = fiber.length;
     const single = copper.length <= 8 || (row && copper.length <= 12);
-    const portOrder = this._order(item, "port_order");
+    // all-cage switches (Dell S6000): sfp_order works there too, port_order is the fallback
+    const cageOrder = cages && (item.sfp_order ?? this._config.sfp_order) != null;
+    const portOrder = this._order(item, cageOrder ? "sfp_order" : "port_order");
     const sfpOrder = this._order(item, "sfp_order");
     const maxLabel = labelLength(item.label_length ?? this._config.label_length);
     const useAlias = String(item.port_label ?? this._config.port_label ?? "name").toLowerCase() === "alias";
@@ -1091,7 +1137,7 @@ class BackplaneCard extends HTMLElement {
       return unitLabel.get(port.i) ?? panelLabel(port, maxLabel);
     };
     // "Gi 1/0/7" -> "7" when every port of that type sits on the same unit/slot
-    const unitLabel = unitPortLabels(copper.concat(fiber));
+    const unitLabel = unitPortLabels(copper.concat(fiber).flatMap((p) => p.lanes || [p]));
     // grid position of every copper port on the full panel
     let slots = copper.map((port, k) => ({ port, ...(single ? { col: k, bottom: false } : portPos(k, copper.length, portOrder)) }));
     if (compact && part !== 3) {
@@ -1172,7 +1218,57 @@ class BackplaneCard extends HTMLElement {
       );
     });
 
+    const portTip = (port) => {
+      const up = port.up;
+      return [
+        `${this._t("common.port")} ${port.n}${port.a ? ` (${port.a})` : ""}`,
+        up ? speedLabel(port.spd, this._hass) : port.adm ? this._t("card.port.no_link") : this._t("card.port.disabled"),
+        up ? this._t("card.port.in_out", { in: fmtRate(port.in), out: fmtRate(port.out) }) : "",
+        port.pw ? `PoE ${port.pw} W` : port.poe === "delivering" ? this._t("card.port.poe_on") : "",
+        port.lag ? this._t("card.port.trunk", { lag: port.lag }) : "",
+        port.virt ? this._t("card.port.virtual") : "",
+        port.vlan != null ? `VLAN ${port.vlan}${port.tag && port.tag.length ? ` + ${this._t("card.port.tagged", { vlans: port.tag.join(", ") })}` : ""}` : "",
+        port.nb ? `LLDP: ${port.nb.name || ""} ${port.nb.port ? `(${port.nb.port})` : ""}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    };
+
+    // one QSFP cage with its breakout lanes, every lane is a port of its own
+    const placeBreakout = (group, x, y, bottom) => {
+      const lanes = group.lanes;
+      const W = PW / lanes.length;
+      const anyUp = lanes.some((p) => p.up);
+      const shared = lanes[0].lag && lanes.every((p) => p.lag === lanes[0].lag) ? lagColor[lanes[0].lag] : null;
+      const cells = lanes
+        .map((p, k) => {
+          const color = p.up ? speedColor(p.spd) : p.adm ? "#3a3a3a" : "#7a2a2a";
+          const rate = Math.max(p.in, p.out);
+          const util = p.up && p.spd ? Math.min(1, Math.sqrt(rate / (p.spd * 1e6))) : 0;
+          const blink = p.up ? blinkDuration(rate) : null;
+          const lag = !shared && p.lag ? lagColor[p.lag] : null;
+          const vlan = this._vctx && p.vlan != null ? this._vctx.color[p.vlan] : null;
+          const ledY = bottom ? PH - 5.7 : 2.5;
+          const barY = bottom ? 2.4 : PH - 5;
+          return `
+        <g class="port ${selected === p.i ? "sel" : ""}" data-port="${p.i}" data-entity="${esc(item.entity)}" transform="translate(${(x + k * W).toFixed(2)} ${y})">
+          <title>${esc(portTip(p))}</title>
+          <rect class="body" x="0.6" y="0" width="${(W - 1.2).toFixed(2)}" height="${PH}" rx="2" fill="#141414" stroke="${lag || (p.up ? color : "#444")}" stroke-width="1.1" ${lag ? 'stroke-dasharray="3 2"' : ""}/>
+          <rect x="2.6" y="9" width="${(W - 5.2).toFixed(2)}" height="${PH - 18}" rx="1" fill="${vlan || "#000"}" ${vlan ? `opacity="${p.up ? 0.6 : 0.3}"` : ""}/>
+          <rect class="act ${blink ? "on" : ""}" x="2.6" y="${ledY}" width="${(W - 5.2).toFixed(2)}" height="3.2" rx="1" fill="${p.up ? color : "#262626"}" ${blink ? `style="--d:${blink}s"` : ""}/>
+          ${util > 0 ? `<rect x="2.6" y="${barY}" width="${Math.max(1, util * (W - 5.2)).toFixed(1)}" height="2.6" rx="1" fill="${color}" opacity=".9"/>` : ""}
+          ${p.nb ? `<circle cx="${(W / 2).toFixed(2)}" cy="${PH / 2}" r="2" fill="#40c4ff"/>` : ""}
+          ${p.adm ? "" : `<path d="M3.5 12 L${(W - 3.5).toFixed(2)} ${PH - 12} M${(W - 3.5).toFixed(2)} 12 L3.5 ${PH - 12}" stroke="#ff5252" stroke-width="1.4"/>`}
+        </g>`;
+        })
+        .join("");
+      const label = lanes[0].n === group.n ? frontLabel(lanes[0]) : clip(shortPort(group.n), maxLabel);
+      return `${shared ? `<rect x="${x - 3.5}" y="${y - 3.5}" width="${PW + 7}" height="${PH + 7}" rx="6" fill="none" stroke="${shared}" stroke-width="1.6" stroke-dasharray="4 3"/>` : ""}${cells}
+        <text x="${x + PW / 2}" y="${y + (bottom ? PH + 13 : -6)}" text-anchor="middle" fill="${anyUp ? "#e0e0e0" : "#777"}" font-size="${labelFont(maxLabel)}">${esc(label)}</text>`;
+    };
+
     const place = (port, x, y, bottom, isFiber) => {
+      if (port.lanes) return placeBreakout(port, x, y, bottom);
       const up = port.up;
       const color = up ? speedColor(port.spd) : port.adm ? "#3a3a3a" : "#7a2a2a";
       const util = up && port.spd ? Math.max(port.in, port.out) / (port.spd * 1e6) : 0;
@@ -1181,18 +1277,7 @@ class BackplaneCard extends HTMLElement {
       const poeOn = port.poe === "delivering";
       const isSel = selected === port.i;
       const lag = port.lag ? lagColor[port.lag] : null;
-      const tip = [
-        `${this._t("common.port")} ${port.n}${port.a ? ` (${port.a})` : ""}`,
-        up ? speedLabel(port.spd, this._hass) : port.adm ? this._t("card.port.no_link") : this._t("card.port.disabled"),
-        up ? this._t("card.port.in_out", { in: fmtRate(port.in), out: fmtRate(port.out) }) : "",
-        port.pw ? `PoE ${port.pw} W` : poeOn ? this._t("card.port.poe_on") : "",
-        port.lag ? this._t("card.port.trunk", { lag: port.lag }) : "",
-        port.virt ? this._t("card.port.virtual") : "",
-        port.vlan != null ? `VLAN ${port.vlan}${port.tag && port.tag.length ? ` + ${this._t("card.port.tagged", { vlans: port.tag.join(", ") })}` : ""}` : "",
-        port.nb ? `LLDP: ${port.nb.name || ""} ${port.nb.port ? `(${port.nb.port})` : ""}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
+      const tip = portTip(port);
 
       const flip = bottom ? `transform="translate(0 ${PH}) scale(1 -1)"` : "";
       const socket = isFiber

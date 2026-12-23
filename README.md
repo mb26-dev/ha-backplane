@@ -52,6 +52,7 @@
 - **Front panel** - every port drawn like the real switch (odd/even rows, SFP/SFP+/QSFP cages, long interface names shortened like the CLI: `Fo 0/0`, `Te 0/24`, `Gi 1/0/1`, `sfp+12`), port numbering top to bottom, bottom to top or left to right, plain port numbers when all ports share one prefix, link LED coloured by speed (10M / 100M / 1G / 2.5G / 5G / 10G / 25G / 40G / 100G, the legend lists only the speeds in use), activity LED blinking with real traffic, utilisation bar per port
 - **PoE** - budget bar, powered ports with a bolt icon and per-port watts (HP/Aruba ProCurve)
 - **Trunks** - static and LACP trunks highlighted around their member ports (ifStackTable, with IEEE8023-LAG-MIB as fallback for switches like the Zyxel GS1900), trunk speed is the sum of its active members
+- **Breakout ports** - a QSFP cage split into 4x 10G/25G is drawn as one cage with a lane per port, each with its own link, traffic and details (Dell FTOS numbering and `xe-0/0/4:0` style names)
 - **LLDP** - neighbours per port (name and remote port), shown on the panel and in a list
 - **Who is on which port** - the switch MAC table is matched with the devices Home Assistant already knows (and with the ARP table of a router), so a port shows *omv-qnap* instead of just *1 Gbit*
 - **Topology** - devices in one card that see each other via LLDP are connected with an animated link line (ports, speed, live traffic)
@@ -366,7 +367,7 @@ entities:
 | `entity` / `entities` | one or more `sensor.*_backplane` entities |
 | `sfp_ports` | number of SFP ports at the end (auto: 4 for 28/52-port switches) |
 | `port_order` | `vertical` (default, 1 above 2 like most switches), `vertical_bottom` (2 above 1, e.g. Zyxel GS1900) or `horizontal` (1-12 on top, 13-24 below) |
-| `sfp_order` | the same for the SFP cages |
+| `sfp_order` | the same for the SFP cages, also on switches that only have cages (e.g. Dell S6000, where numbering starts in the bottom row: `vertical_bottom`) |
 | `port_label` | `name` (default, interface name like `Gi 2`) or `alias` (`port_names`, else the description set on the switch, else the interface name). WAN ports keep their label |
 | `label_length` | characters of a port label before it is shortened (default 9); longer labels get a smaller font, the full name is always in the tooltip |
 | `topology` | `false` hides the link diagram between devices |
