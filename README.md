@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.10.3"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.10.4"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -53,7 +53,7 @@
 - **PoE** - budget bar, powered ports with a bolt icon and per-port watts (HP/Aruba ProCurve)
 - **Trunks** - static and LACP trunks highlighted around their member ports (ifStackTable, with IEEE8023-LAG-MIB as fallback for switches like the Zyxel GS1900), trunk speed is the sum of its active members
 - **Breakout ports** - a QSFP cage split into 4x 10G/25G is drawn as one cage with a lane per port, each with its own link, traffic and details (Dell FTOS numbering and `xe-0/0/4:0` style names)
-- **LLDP** - neighbours per port (name and remote port), shown on the panel and in a list
+- **LLDP and CDP** - neighbours per port (name and remote port), shown on the panel, in a list and on the network map; Cisco small business switches that only speak CDP on a port fall back to the CISCO-CDP-MIB cache
 - **Who is on which port** - the switch MAC table is matched with the devices Home Assistant already knows (and with the ARP table of a router), so a port shows *omv-qnap* instead of just *1 Gbit*
 - **Topology** - devices in one card that see each other via LLDP are connected with an animated link line (ports, speed, live traffic)
 - **Health score** - 0-100 per device with findings: hardware failures, PoE budget, rising error/CRC counters, flapping ports, half duplex, degraded trunks, saturated ports, broadcast storms, spanning-tree instability (loops), high CPU, recent reboots
@@ -75,7 +75,7 @@
 - **Automations** - `backplane_port_event` on link up/down and speed change, optional link entity per port
 - **UI setup and reconfigure** - add a device with IP and community or v3 user; change connection settings later without deleting it; diagnostics download with secrets redacted
 
-- **Routers / OpenWrt** - bridges, Wi-Fi, VPN and VLAN sub-interfaces are hidden automatically, the WAN port is highlighted and small devices get a single-row panel. CPU and uptime come from HOST-RESOURCES-MIB, so restarting `snmpd` is not mistaken for a reboot.
+- **Routers / OpenWrt** - bridges, Wi-Fi (including MediaTek `ra0`, `rai0`, `rax0`, `apcli0`), VPN and VLAN sub-interfaces are hidden automatically, so is the DSA conduit (`eth0` behind `lan1`...`wan`) while a separate `eth1` port such as a 2.5G WAN stays visible. The WAN port is highlighted and small devices get a single-row panel. CPU and uptime come from HOST-RESOURCES-MIB, so restarting `snmpd` is not mistaken for a reboot.
 
 ## Tested devices
 
@@ -172,7 +172,7 @@ Connection settings can be changed later with **⋮ → Reconfigure** on the dev
 
 ### Discovered switches
 
-Once one switch is set up, Backplane reads its LLDP neighbours. A neighbour that announces itself as a bridge or router and sends a management IPv4 address is first asked once via SNMP with the credentials of the switch that saw it (cached for 24 h). Only devices that answer show up under **Settings → Devices & services → Discovered**, so home routers and Wi-Fi repeaters without SNMP (e.g. a FRITZ!Box) are not suggested; devices that announce themselves as WLAN access point or telephone are skipped as well. Confirming a suggestion uses the same credentials; if they do not fit, the SNMP form opens for that device. Ignore a suggestion to hide it for good, or switch suggestions off in the options.
+Once one switch is set up, Backplane reads its LLDP neighbours (and CDP neighbours on Cisco switches). A neighbour that announces itself as a bridge or router and sends a management IPv4 address is first asked once via SNMP with the credentials of the switch that saw it (cached for 24 h). Only devices that answer show up under **Settings → Devices & services → Discovered**, so home routers and Wi-Fi repeaters without SNMP (e.g. a FRITZ!Box) are not suggested; devices that announce themselves as WLAN access point or telephone are skipped as well. Confirming a suggestion uses the same credentials; if they do not fit, the SNMP form opens for that device. Ignore a suggestion to hide it for good, or switch suggestions off in the options.
 
 Options: polling interval (default 30 s, 10-600 s), port events on/off, new device events on/off, neighbour suggestions on/off and an optional port filter (regular expression on the interface name, e.g. `^(wan|lan\d+)$`; empty = auto). Interface names, trunks, LLDP neighbours and VLANs are re-read every 10 minutes.
 
@@ -382,7 +382,7 @@ entities:
 | `topology` | `false` hides the link diagram between devices |
 | `style` | `gold` (default), `theme` (follows your Home Assistant theme: card background, border, radius, shadow and primary colour) or `minimal` (no frame, no glow) |
 | `accent_color` | colour for titles, chips, frame and panel outline, e.g. `"#00e5ff"` or `var(--primary-color)` |
-| `glow` | `none`, `soft`, `normal` or `strong` (`false` = `none`) |
+| `glow` | `none`, `soft` (muted two-layer glow, matches gold dashboards), `normal` or `strong` (`false` = `none`) |
 | `glow_color` / `glow_blur` / `glow_spread` | fine-tune the glow (colour, blur and spread in px) |
 | `background` / `border_color` | card background and border colour |
 | `border_width` / `border_radius` | border width and corner radius in px |
