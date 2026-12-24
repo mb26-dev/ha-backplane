@@ -524,6 +524,8 @@ def test_poe_watts_standard_agent_unchanged():
 def test_poe_watts_milliwatt_agent_scaled():
     # HPE OfficeConnect 1820 24G PoE+ (185 W) reports milliwatts
     assert coordinator.poe_watts(185000, 12345) == (185.0, 12.3)
+    # values as reported by the 1820 walk (pethMainPsePower / ConsumptionPower)
+    assert coordinator.poe_watts(200000, 45000) == (200.0, 45.0)
 
 
 def test_poe_watts_missing_values():
