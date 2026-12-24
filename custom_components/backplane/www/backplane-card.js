@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.10.3";
+const BP_VERSION = "0.10.4";
 const BP_URL_BASE = "/backplane_static";
 
 // Default English strings (kept in sync with www/lang/en.json).
@@ -164,7 +164,7 @@ const I18N_EN = {
   "map.side.busiest_links": "Busiest links",
   "map.side.no_load_data": "No load data yet.",
   "map.side.how_found": "How it was found",
-  "map.side.how_found_body": "LLDP between switches and hosts, MAC tables for endpoints, router ports from bp-ports. Nothing placed by hand: drag a node to pin it, tap a node or link for details.",
+  "map.side.how_found_body": "LLDP (or CDP on Cisco) between switches and hosts, MAC tables for endpoints, router ports from bp-ports. Nothing placed by hand: drag a node to pin it, tap a node or link for details.",
   "map.side.endpoints": "Endpoints",
   "map.side.count_on": "{count} on {owner}",
   "map.side.device_one": "{count} device",
@@ -172,7 +172,7 @@ const I18N_EN = {
   "map.side.uplink": "Uplink",
   "map.side.system": "System",
   "map.side.address": "Address",
-  "map.side.seen_over_lldp": "Seen by Backplane over LLDP, not polled itself.",
+  "map.side.seen_over_lldp": "Seen by Backplane over LLDP or CDP, not polled itself.",
   "map.side.device": "Device",
   "map.side.device_offline": "Device · offline",
   "map.side.model": "Model",
@@ -469,6 +469,9 @@ const blinkDuration = (bps) => {
   return Math.max(0.09, Math.min(1.2, d)).toFixed(2);
 };
 
+// discovery protocol of a neighbour: LLDP, or CDP as fallback on Cisco switches
+const nbProto = (nb) => (nb && nb.proto === "cdp" ? "CDP" : "LLDP");
+
 // ------------------------------------------------------------ appearance
 
 // Presets for the card frame. Every value can be overridden per card (YAML or
@@ -504,6 +507,8 @@ const PRESETS = {
 };
 // blur / spread in px and strength of the glow colour
 const GLOWS = { soft: [8, 0, 60], normal: [12, 2, 100], strong: [22, 5, 100] };
+// glow: soft on the gold style, the same muted glow as Home Assistant dashboards in gold
+const SOFT_GOLD_GLOW = "0 10px 28px -12px rgba(212, 175, 55, 0.5), 0 0 16px 0 rgba(212, 175, 55, 0.22)";
 
 // Only plain CSS values are accepted (colours, var(), color-mix(), lengths):
 // nothing that could close the declaration or the style attribute.
@@ -539,7 +544,14 @@ function appearanceVars(config) {
   let shadow;
   if (glow === "none") shadow = "none";
   else if (glow === "theme") shadow = "var(--ha-card-box-shadow, none)";
-  else {
+  else if (glow === "soft" && config.glow_blur == null && config.glow_spread == null) {
+    // muted two-layer glow: a soft drop below the card plus a faint halo
+    const own = cssValue(config.glow_color) || (cssValue(config.accent_color) ? "var(--_bp-a)" : null);
+    shadow =
+      own || (config.style && config.style !== "gold")
+        ? `0 10px 28px -12px color-mix(in srgb, ${own || "var(--_bp-a)"} 55%, transparent), 0 0 16px 0 color-mix(in srgb, ${own || "var(--_bp-a)"} 30%, transparent)`
+        : SOFT_GOLD_GLOW;
+  } else {
     const [blur, spread, strength] = GLOWS[glow] || GLOWS.normal;
     const color = cssValue(config.glow_color) || (strength >= 100 ? "var(--_bp-a)" : `color-mix(in srgb, var(--_bp-a) ${strength}%, transparent)`);
     shadow = `0 0 ${px(config.glow_blur) || `${blur}px`} ${px(config.glow_spread) || `${spread}px`} ${color}`;
@@ -1228,7 +1240,7 @@ class BackplaneCard extends HTMLElement {
         port.lag ? this._t("card.port.trunk", { lag: port.lag }) : "",
         port.virt ? this._t("card.port.virtual") : "",
         port.vlan != null ? `VLAN ${port.vlan}${port.tag && port.tag.length ? ` + ${this._t("card.port.tagged", { vlans: port.tag.join(", ") })}` : ""}` : "",
-        port.nb ? `LLDP: ${port.nb.name || ""} ${port.nb.port ? `(${port.nb.port})` : ""}` : "",
+        port.nb ? `${nbProto(port.nb)}: ${port.nb.name || port.nb.ip || ""} ${port.nb.port ? `(${port.nb.port})` : ""}` : "",
       ]
         .filter(Boolean)
         .join("\n");
@@ -1437,8 +1449,8 @@ class BackplaneCard extends HTMLElement {
           .map(
             (p) => `<div class="li" data-port="${p.i}" data-entity="${esc(item.entity)}">
               <span class="p" title="${esc(p.n)}">${esc(shortPort(p.n))}</span>
-              <span class="n">${esc(p.nb ? p.nb.name || (p.mac || []).map((m) => m.n).find(Boolean) || p.a || p.nb.descr || this._t("common.unknown") : [...new Set(p.mac.map(macName).filter(Boolean))].join(", "))}</span>
-              <span class="r">${esc(p.nb ? p.nb.port || "LLDP" : (p.mac.find((m) => m.ip) || {}).ip || "MAC")}</span></div>`,
+              <span class="n">${esc(p.nb ? p.nb.name || (p.mac || []).map((m) => m.n).find(Boolean) || p.a || p.nb.ip || p.nb.descr || this._t("common.unknown") : [...new Set(p.mac.map(macName).filter(Boolean))].join(", "))}</span>
+              <span class="r">${esc(p.nb ? p.nb.port || nbProto(p.nb) : (p.mac.find((m) => m.ip) || {}).ip || "MAC")}</span></div>`,
           )
           .join("")
       : `<div class="muted">${esc(this._t("card.box.no_neighbours"))}</div>`;

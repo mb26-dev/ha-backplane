@@ -51,7 +51,7 @@ def test_glow_levels_and_custom_values():
         "frame": {"accent_color": "#00e5ff", "border_width": 2, "border_radius": 4, "chassis_color": "#3a3f44"},
     })
     assert _vars(out["off"])["--_bp-glow"] == "none"
-    assert _vars(out["soft"])["--_bp-glow"] == "0 0 8px 0px color-mix(in srgb, var(--_bp-a) 60%, transparent)"
+    assert _vars(out["soft"])["--_bp-glow"] == "0 10px 28px -12px rgba(212, 175, 55, 0.5), 0 0 16px 0 rgba(212, 175, 55, 0.22)"
     assert _vars(out["custom"])["--_bp-glow"] == "0 0 30px 0px #00e5ff"
     frame = _vars(out["frame"])
     assert frame["--_bp-a"] == "#00e5ff"
