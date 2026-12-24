@@ -79,6 +79,13 @@ from .const import (
     IF_STACK_STATUS,
     DOT3AD_AGG_PORT_ATTACHED_AGG_ID,
     IF_TYPE,
+    IF_PHYS_ADDRESS,
+    CDP_ADDRESS,
+    CDP_ADDRESS_TYPE,
+    CDP_CAPABILITIES,
+    CDP_DEVICE_ID,
+    CDP_DEVICE_PORT,
+    CDP_PLATFORM,
     IFTYPE_ETHERNET,
     IFTYPE_LAG,
     HP_XCVR_RX_POWER,
@@ -122,6 +129,9 @@ from .mibs import (
     lldp_suggestable,
     extend_oid,
     VIRTUAL_NIC,
+    DSA_PORT,
+    cdp_neighbours,
+    dsa_conduits,
     VLAN_IF,
     fix_speed,
     lacp_members,
@@ -495,7 +505,17 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         aliases = await client.walk(IF_ALIAS)
 
         all_names = {_text(v) for v in names.values()}
-        has_switch_ports = any(re.match(r"^(lan\d+|wan\d*)$", n) for n in all_names)
+        has_switch_ports = any(DSA_PORT.match(n) for n in all_names)
+        conduits: set[int] = set()
+        if has_switch_ports and self._port_filter is None:
+            try:
+                macs = await client.walk(IF_PHYS_ADDRESS)
+            except SnmpError:
+                macs = {}
+            conduits = dsa_conduits(
+                {k[0]: _text(v) for k, v in names.items() if k},
+                {k[0]: v for k, v in macs.items() if k},
+            )
         for suffix, if_type in sorted(types.items()):
             index = suffix[0]
             name = _text(names.get(suffix)) or str(index)
@@ -514,8 +534,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # L3 VLAN interfaces that some switches report as ethernetCsmacd
                 if kind == "eth" and VLAN_IF.match(name):
                     continue
-                # DSA conduit (eth0) carries the switch ports on OpenWrt
-                if has_switch_ports and re.match(r"^eth\d+$", name):
+                # DSA conduit (eth0) carries the switch ports on OpenWrt; other ethX stay
+                if index in conduits:
                     continue
             info.ports[index] = {
                 "name": name,
@@ -614,6 +634,9 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 info.neighbors[if_index]["switch"] = lldp_is_switch(caps)
                 info.neighbors[if_index]["offer"] = lldp_suggestable(caps)
 
+        # CDP as fallback for ports without an LLDP neighbour (Cisco small business)
+        await self._discover_cdp(info)
+
         # pluggable transceivers (HP/Aruba ProVision)
         if info.is_hp:
             for suffix, value in (await client.walk(HP_XCVR_TYPE)).items():
@@ -667,6 +690,30 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             info.has_poe,
         )
         return info
+
+    async def _discover_cdp(self, info: StaticInfo) -> None:
+        """Read CISCO-CDP-MIB cdpCacheTable for ports LLDP left empty."""
+        if all(index in info.neighbors for index in info.ports):
+            return
+        client = self.client
+        try:
+            device_ids = await client.walk(CDP_DEVICE_ID)
+            if not device_ids:
+                return
+            columns = {"device_id": device_ids}
+            for key, oid in (
+                ("address_type", CDP_ADDRESS_TYPE),
+                ("address", CDP_ADDRESS),
+                ("device_port", CDP_DEVICE_PORT),
+                ("platform", CDP_PLATFORM),
+                ("caps", CDP_CAPABILITIES),
+            ):
+                columns[key] = await client.walk(oid)
+        except (SnmpError, OSError) as err:
+            _LOGGER.debug("CDP cache not readable on %s: %s", self.host, err)
+            return
+        found = cdp_neighbours(columns, info.ports, set(info.neighbors))
+        info.neighbors.update(found)
 
     def _offer_neighbours(self, info: StaticInfo) -> None:
         """Suggest LLDP neighbour switches that answer SNMP and are not set up yet."""

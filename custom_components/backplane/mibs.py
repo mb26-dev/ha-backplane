@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from .const import (
+    CDP_CAP_HOST,
+    CDP_CAP_PHONE,
+    CDP_CAP_ROUTER,
+    CDP_CAP_SWITCH,
     LLDP_CAP_BRIDGE,
     LLDP_CAP_ROUTER,
     LLDP_CAP_TELEPHONE,
@@ -357,3 +361,107 @@ def lag_speed(lag_speed_mbit: int, member_speeds: list[int]) -> int:
     """Aggregate capacity: the sum of active members when the switch reports less."""
     total = sum(s for s in member_speeds if s > 0)
     return max(lag_speed_mbit, total)
+
+
+# ---------------------------------------------------------------- CDP
+
+_CDP_SERIAL = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def _cdp_text(value: Any) -> str:
+    if isinstance(value, (bytes, bytearray)):
+        value = bytes(value).decode("utf-8", errors="replace")
+    if value is None:
+        return ""
+    return "".join(ch for ch in str(value) if ch.isprintable()).strip("\x00").strip()
+
+
+def cdp_caps(value: Any) -> int:
+    """cdpCacheCapabilities (4 octets, big endian) as an integer bit mask."""
+    if isinstance(value, (bytes, bytearray)) and 0 < len(value) <= 4:
+        return int.from_bytes(bytes(value), "big")
+    if isinstance(value, int):
+        return value
+    return 0
+
+
+def cdp_ipv4(address_type: Any, address: Any) -> str | None:
+    """cdpCacheAddress as dotted IPv4 (address type 1 = ip, or missing type)."""
+    if address_type not in (None, 1):
+        return None
+    if isinstance(address, (bytes, bytearray)) and len(address) == 4:
+        return ".".join(str(octet) for octet in bytes(address))
+    return None
+
+
+def cdp_neighbours(
+    columns: dict[str, dict[tuple[int, ...], Any]],
+    ports: dict[int, Any],
+    skip: set[int] | frozenset[int] = frozenset(),
+) -> dict[int, dict[str, Any]]:
+    """Neighbours from CISCO-CDP-MIB cdpCacheTable, keyed by local ifIndex.
+
+    ``columns`` maps "address_type", "address", "device_id", "device_port",
+    "platform" and "caps" to their walked column (suffix ifIndex.deviceIndex).
+    Ports in ``skip`` already have an LLDP neighbour and are left alone; for a
+    port with several CDP entries the lowest device index wins.
+    """
+    ids = columns.get("device_id") or {}
+    out: dict[int, dict[str, Any]] = {}
+    for suffix in sorted(set(ids) | set(columns.get("address") or {})):
+        if len(suffix) != 2:
+            continue
+        if_index = suffix[0]
+        if if_index not in ports or if_index in skip or if_index in out:
+            continue
+        name = _CDP_SERIAL.sub("", _cdp_text(ids.get(suffix)))
+        ip = cdp_ipv4((columns.get("address_type") or {}).get(suffix), (columns.get("address") or {}).get(suffix))
+        if not name and not ip:
+            continue
+        neighbour: dict[str, Any] = {
+            "name": name,
+            "port": _cdp_text((columns.get("device_port") or {}).get(suffix)),
+            "descr": _cdp_text((columns.get("platform") or {}).get(suffix))[:120],
+            "proto": "cdp",
+        }
+        if ip:
+            neighbour["ip"] = ip
+        raw_caps = (columns.get("caps") or {}).get(suffix)
+        if raw_caps is not None:
+            caps = cdp_caps(raw_caps)
+            is_switch = bool(caps & (CDP_CAP_SWITCH | CDP_CAP_ROUTER))
+            neighbour["switch"] = is_switch
+            neighbour["offer"] = is_switch and not caps & (CDP_CAP_PHONE | CDP_CAP_HOST)
+        out[if_index] = neighbour
+    return out
+
+
+# ---------------------------------------------------------------- DSA conduit
+
+_ETH = re.compile(r"^eth(\d+)$")
+DSA_PORT = re.compile(r"^(lan\d+|wan\d*)$")
+
+
+def dsa_conduits(names: dict[int, str], macs: dict[int, Any]) -> set[int]:
+    """ifIndexes of ethX conduits behind DSA switch ports (lanN / wan) on OpenWrt.
+
+    A conduit shares its MAC address with the DSA user ports. When the MACs do
+    not tell, the lowest ethX is taken as the conduit (eth0 on most routers),
+    so a separate ethX port such as a 2.5G WAN stays visible.
+    """
+    dsa = [i for i, n in names.items() if DSA_PORT.match(n)]
+    eths = {i: int(m.group(1)) for i, n in names.items() if (m := _ETH.match(n))}
+    if not dsa or not eths:
+        return set()
+
+    def mac(index: int) -> bytes | None:
+        value = macs.get(index)
+        if isinstance(value, (bytes, bytearray)) and len(value) == 6 and any(value):
+            return bytes(value)
+        return None
+
+    user_macs = {m for i in dsa if (m := mac(i))}
+    shared = {i for i in eths if mac(i) and mac(i) in user_macs}
+    if shared:
+        return shared
+    return {min(eths, key=lambda i: eths[i])}

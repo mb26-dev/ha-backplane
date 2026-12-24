@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "backplane"
-VERSION = "0.10.3"
+VERSION = "0.10.4"
 
 CONF_COMMUNITY = "community"
 CONF_SCAN_INTERVAL = "scan_interval"
@@ -68,7 +68,9 @@ IFTYPE_ETHERNET = {6, 62, 69, 117}
 # These are never front-panel ports (auto mode).
 AUTO_EXCLUDE = (
     r"^(lo|br-.*|br\d+|bridge.*|phy\d+-.*|wlan.*|mon\d*|tailscale.*|wg\d*|tun\d*|tap\d*"
-    r"|veth.*|docker.*|ifb.*|sit\d*|gre.*|ip6tnl.*|pppoe-.*|dummy.*|bat\d*|.*\..*)$"
+    r"|veth.*|docker.*|ifb.*|sit\d*|gre.*|ip6tnl.*|pppoe-.*|dummy.*|bat\d*|.*\..*"
+    # MediaTek Wi-Fi drivers (ra0, rai0, rax0, apcli0, apclix0) report ifType 6
+    r"|ra[ix]?\d+|apcli[ix]?\d+)$"
 )
 
 # ---- HOST-RESOURCES-MIB (Linux / OpenWrt CPU)
@@ -165,6 +167,20 @@ PORTS_EXTEND_NAME = "bp-ports"
 VIRTUAL_PORT_BASE = 1_000_000
 LLDP_CAP_WLAN_AP = 0x10
 LLDP_CAP_TELEPHONE = 0x04
+# CISCO-CDP-MIB cdpCacheTable, index ifIndex.deviceIndex (fallback when LLDP is silent)
+CDP_CACHE = (1, 3, 6, 1, 4, 1, 9, 9, 23, 1, 2, 1, 1)
+CDP_ADDRESS_TYPE = CDP_CACHE + (3,)
+CDP_ADDRESS = CDP_CACHE + (4,)
+CDP_DEVICE_ID = CDP_CACHE + (6,)
+CDP_DEVICE_PORT = CDP_CACHE + (7,)
+CDP_PLATFORM = CDP_CACHE + (8,)
+CDP_CAPABILITIES = CDP_CACHE + (9,)
+CDP_CAP_ROUTER = 0x01
+CDP_CAP_SWITCH = 0x08
+CDP_CAP_HOST = 0x10
+CDP_CAP_PHONE = 0x80
+# IF-MIB ifPhysAddress (DSA conduit detection on OpenWrt routers)
+IF_PHYS_ADDRESS = (1, 3, 6, 1, 2, 1, 2, 2, 1, 6)
 # a discovered neighbour is only suggested after it answered SNMP; result cached
 NEIGHBOUR_PROBE_TTL = 24 * 3600
 
