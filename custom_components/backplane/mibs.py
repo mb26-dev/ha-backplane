@@ -284,6 +284,21 @@ def fix_speed(high_speed: Any) -> int:
     return _WRAPPED_SPEEDS.get(high_speed, high_speed)
 
 
+# Some agents (HPE OfficeConnect 1820, issue #19) report pethMainPsePower and
+# pethMainPseConsumptionPower in milliwatts instead of watts. No PoE switch has a
+# budget above 10 kW, so a larger value can only be milliwatts.
+POE_MW_THRESHOLD = 10000
+
+
+def poe_watts(budget: Any, used: Any) -> tuple[float, float]:
+    """Return (budget, used) in watts, scaled down when the agent sends milliwatts."""
+    budget = budget if isinstance(budget, int) else 0
+    used = used if isinstance(used, int) else 0
+    if budget > POE_MW_THRESHOLD:
+        return round(budget / 1000, 1), round(used / 1000, 1)
+    return budget, used
+
+
 def parse_descr(descr: str) -> tuple[str, str, str]:
     """Return (manufacturer, model, firmware) from sysDescr."""
     firmware = ""

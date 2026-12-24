@@ -113,6 +113,7 @@ from .config_flow import build_client
 from . import hardware as hw
 from .health import evaluate
 from .mibs import (
+    poe_watts,
     MikrotikOptic,
     lldp_chassis_name,
     module_port_layout,
@@ -1139,9 +1140,10 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         poe: dict[str, Any] | None = None
         if info.has_poe and PETH_MAIN_POWER in values:
+            budget, used = poe_watts(values.get(PETH_MAIN_POWER), values.get(PETH_MAIN_CONSUMPTION))
             poe = {
-                "budget": int(values.get(PETH_MAIN_POWER, 0)),
-                "used": int(values.get(PETH_MAIN_CONSUMPTION, 0)),
+                "budget": budget,
+                "used": used,
                 "on": values.get(PETH_MAIN_STATUS) == 1,
                 "ports": poe_ports,
             }

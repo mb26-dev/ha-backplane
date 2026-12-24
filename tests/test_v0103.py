@@ -512,3 +512,24 @@ def test_breakout_phone_banks_keep_every_lane():
     ports = s6000()
     first, second = positions(render(ports, part=1)), positions(render(ports, part=2))
     assert set(first) | set(second) == {p["i"] for p in ports} and not set(first) & set(second)
+
+
+# ------------------------------------------------------------------ PoE units (issue #19)
+
+
+def test_poe_watts_standard_agent_unchanged():
+    assert coordinator.poe_watts(370, 42) == (370, 42)
+
+
+def test_poe_watts_milliwatt_agent_scaled():
+    # HPE OfficeConnect 1820 24G PoE+ (185 W) reports milliwatts
+    assert coordinator.poe_watts(185000, 12345) == (185.0, 12.3)
+
+
+def test_poe_watts_missing_values():
+    assert coordinator.poe_watts(None, None) == (0, 0)
+    assert coordinator.poe_watts(185000, None) == (185.0, 0.0)
+
+
+def test_poe_watts_large_real_budget_stays_watts():
+    assert coordinator.poe_watts(7200, 3000) == (7200, 3000)
