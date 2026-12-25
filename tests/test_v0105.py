@@ -1,9 +1,19 @@
-"""v0.10.5: CDP neighbours show the system name instead of the device id."""
+"""v0.10.5: CDP system names, standby ports (Wake-on-LAN), unused trunks in the legend."""
 
 import importlib
+import json
+import pathlib
+import shutil
+import subprocess
+
+import pytest
 
 mibs = importlib.import_module("backplane.mibs")
 const = importlib.import_module("backplane.const")
+health = importlib.import_module("backplane.health")
+
+HARNESS = pathlib.Path(__file__).resolve().parent / "panel_harness.js"
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 PORTS = {75: {"name": "gi27"}, 76: {"name": "gi28"}}
 
@@ -45,3 +55,59 @@ def test_cdp_falls_back_to_device_id():
 
 def test_cdp_sys_name_oid():
     assert const.CDP_SYS_NAME == (1, 3, 6, 1, 4, 1, 9, 9, 23, 1, 2, 1, 1, 17)
+
+
+# ------------------------------------------------------------------ standby ports (issue #12)
+
+
+def test_switched_off_computer_is_standby_from_the_first_slow_poll():
+    tracker = health.StandbyTracker()
+    assert tracker.update(17, 0, 1000, 5e6) is False
+    # the rate of the first slow poll still contains traffic from before the shutdown
+    assert tracker.update(17, 30, 10, 2e6) is True
+    assert tracker.update(17, 60, 10, 150) is True
+    assert tracker.update(17, 90, 1000, 5e6) is False
+
+
+def test_slow_link_with_traffic_is_not_standby():
+    tracker = health.StandbyTracker()
+    tracker.update(3, 0, 10, 0)
+    assert tracker.update(3, 30, 10, 50_000) is False
+    # quiet for a few minutes is still a slow link, quiet for longer is standby
+    assert tracker.update(3, 600, 10, 0) is False
+    assert tracker.update(3, 1000, 10, 0) is True
+
+
+def test_standby_forgets_a_port_without_link_and_ignores_faster_links():
+    tracker = health.StandbyTracker()
+    tracker.update(3, 0, 10, 0)
+    tracker.update(3, 30, 10, 50_000)
+    assert tracker.update(3, 60, 0, 0) is False
+    assert tracker.update(3, 90, 10, 0) is True
+    assert tracker.update(4, 90, 100, 0) is False
+
+
+def port(**extra):
+    return {"i": 17, "n": "17", "a": "", "k": "eth", "up": True, "adm": True, "spd": 10, "in": 0, "out": 0, **extra}
+
+
+def test_standby_does_not_lower_the_health_score():
+    slow = health.evaluate({"ports": [port()]})
+    assert slow["score"] == 98 and slow["findings"][0]["code"] == "slow_link"
+    standby = health.evaluate({"ports": [port(sb=True, dup="half")]})
+    assert standby == {"score": 100, "grade": "healthy", "findings": []}
+    # everything else about the port still counts
+    assert health.evaluate({"ports": [port(sb=True, err_h=900)]})["grade"] == "critical"
+
+
+@needs_node
+def test_panel_draws_standby_ports_without_the_slow_link_colour():
+    def render(first):
+        ports = [first] + [port(i=k, n=str(k), up=False, spd=0) for k in range(1, 8)]
+        data = {"ports": ports, "config": {}, "part": 0, "item": {"entity": "sensor.demo"}}
+        return subprocess.run(["node", str(HARNESS)], input=json.dumps(data), capture_output=True, text=True, check=True).stdout
+
+    assert "#ff5252" in render(port())
+    svg = render(port(sb=True))
+    assert "#ff5252" not in svg and "#78909c" in svg
+    assert "10 Mbit \u00b7 standby" in svg

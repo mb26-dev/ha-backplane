@@ -29,6 +29,36 @@ STP_TC_WARN_PER_H = 3
 SFP_RX_WARN_DBM = -20.0
 SFP_TEMP_WARN_C = 70.0
 OUTAGE_WARN_S = 300
+STANDBY_MAX_MBIT = 10
+STANDBY_ACTIVE_BPS = 2000
+STANDBY_WINDOW_S = 900
+
+
+class StandbyTracker:
+    """Tell a switched-off device from a slow link.
+
+    Network cards of powered-off computers keep the link at 10 Mbit for
+    Wake-on-LAN and send next to nothing. A port counts as standby while it is
+    linked at 10 Mbit or less and the device sent no real traffic for 15 minutes.
+    """
+
+    def __init__(self) -> None:
+        # index: time of the last real traffic at this slow speed, None = none yet
+        self._active: dict[int, float | None] = {}
+
+    def update(self, index: int, now: float, speed: int, rate_in: float) -> bool:
+        """Feed one poll of a port (speed 0 = no link), True when it is in standby."""
+        if not 0 < speed <= STANDBY_MAX_MBIT:
+            self._active.pop(index, None)
+            return False
+        if index not in self._active:
+            # the first rate still contains traffic from before the speed change
+            self._active[index] = None
+            return True
+        if rate_in >= STANDBY_ACTIVE_BPS:
+            self._active[index] = now
+        last = self._active[index]
+        return last is None or now - last > STANDBY_WINDOW_S
 
 
 def fmt_duration(seconds: float) -> str:
@@ -148,6 +178,8 @@ def evaluate(data: dict[str, Any]) -> dict[str, Any]:
         flaps = port.get("flaps_h", 0)
         if flaps >= FLAPS_WARN_PER_H:
             findings.append(_finding(WARNING, "flapping", f"Port {name} flapping ({flaps} link changes in 1 h)", name))
+        if port.get("sb"):
+            continue  # powered-off device holding the link for Wake-on-LAN
         if port["up"] and port.get("dup") == "half":
             findings.append(_finding(WARNING, "half_duplex", f"Port {name} runs half duplex", name))
         if port["up"] and 0 < port.get("spd", 0) <= 10:

@@ -119,7 +119,7 @@ from .const import (
 )
 from .config_flow import build_client
 from . import hardware as hw
-from .health import evaluate
+from .health import StandbyTracker, evaluate
 from .mibs import (
     poe_watts,
     MikrotikOptic,
@@ -288,6 +288,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._known_seeded = False
         self._known_loaded = False
         self._prev_speed: dict[int, int] = {}
+        self._standby = StandbyTracker()
         self._fdb: dict[int, list[str]] = {}
         self._arp: dict[str, str] = {}
         self._fdb_ts = 0.0
@@ -1166,6 +1167,9 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     milliwatt = values.get(HP_POE_PORT_POWER_MW + (index,))
                     if isinstance(milliwatt, int) and milliwatt > 0:
                         port["pw"] = round(milliwatt / 1000, 1)
+                standby = self._standby.update(index, now, port["spd"], rate_in)
+                if standby and "nb" not in port and port.get("poe") != "delivering" and index not in info.virtual:
+                    port["sb"] = True
             ports.append(port)
 
         # trunk members carry the VLANs of their trunk

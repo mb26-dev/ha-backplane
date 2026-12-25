@@ -39,6 +39,7 @@
 
   "card.legend.dots_tagged": "dots = tagged",
   "card.port.no_link": "no link",
+  "card.port.standby": "standby",
   "card.port.disabled": "disabled",
   "card.port.link_up": "link up",
   "card.port.in_out": "in {in} / out {out}",

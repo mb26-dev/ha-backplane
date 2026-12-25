@@ -44,6 +44,7 @@ const I18N_EN = {
   "card.offline.last_known": "The panel below shows the last known state.",
   "card.legend.dots_tagged": "dots = tagged",
   "card.port.no_link": "no link",
+  "card.port.standby": "standby",
   "card.port.disabled": "disabled",
   "card.port.link_up": "link up",
   "card.port.in_out": "in {in} / out {out}",
@@ -242,6 +243,7 @@ const SPEED_COLORS = [
   [100, "#ff9f1a", "100M"],
   [1, "#ff5252", "10M"],
 ];
+const STANDBY_COLOR = "#78909c";
 const LAG_COLORS = ["#b388ff", "#69f0ae", "#ff80ab", "#40c4ff"];
 const IN_COLOR = "#ffd700";
 const GRADE_COLORS = { healthy: "#69f0ae", warning: "#ffb300", critical: "#ff5252" };
@@ -421,6 +423,11 @@ const speedLabel = (mbit, hass = null) => {
   if (mbit >= 1000) return `${mbit / 1000 % 1 ? (mbit / 1000).toFixed(1) : mbit / 1000} Gbit`;
   return `${mbit} Mbit`;
 };
+
+// powered-off devices that keep a 10 Mbit link for Wake-on-LAN are no slow links
+const portColor = (port) => (port.sb ? STANDBY_COLOR : speedColor(port.spd));
+const portSpeed = (port, hass = null) =>
+  `${speedLabel(port.spd, hass)}${port.sb ? ` \u00b7 ${bpT(hass, "card.port.standby")}` : ""}`;
 
 const fmtRate = (bps) => {
   const n = Number(bps);
@@ -998,7 +1005,8 @@ class BackplaneCard extends HTMLElement {
           `<span class="lg"><i style="background:transparent;border:1px solid #bbb;border-radius:50%"></i>${esc(this._t("card.legend.dots_tagged"))}</span>`,
         ].join("")
       : [
-      ...lags.map(
+      // unused trunk groups some switches always report stay out of the legend
+      ...lags.filter((lag) => lag.up || (lag.mem && lag.mem.length)).map(
         (lag) =>
           `<span class="lg"><i style="background:${lagColor[lag.n]}"></i>${esc(lag.n)} &middot; ${esc(
             speedLabel(lag.spd, this._hass),
@@ -1006,8 +1014,9 @@ class BackplaneCard extends HTMLElement {
       ),
       // only the speed classes that are in use on this device
       ...SPEED_COLORS.filter(([limit], i) =>
-        ports.some((p) => p.k !== "lag" && p.up && p.spd >= limit && (i === 0 || p.spd < SPEED_COLORS[i - 1][0])),
+        ports.some((p) => p.k !== "lag" && p.up && !p.sb && p.spd >= limit && (i === 0 || p.spd < SPEED_COLORS[i - 1][0])),
       ).map(([, color, label]) => `<span class="lg"><i style="background:${color}"></i>${label}</span>`),
+      ports.some((p) => p.up && p.sb) ? `<span class="lg"><i style="background:${STANDBY_COLOR}"></i>${esc(this._t("card.port.standby"))}</span>` : "",
     ].join("");
 
     const hist = this._history[item.entity] || { in: [], out: [] };
@@ -1234,7 +1243,7 @@ class BackplaneCard extends HTMLElement {
       const up = port.up;
       return [
         `${this._t("common.port")} ${port.n}${port.a ? ` (${port.a})` : ""}`,
-        up ? speedLabel(port.spd, this._hass) : port.adm ? this._t("card.port.no_link") : this._t("card.port.disabled"),
+        up ? portSpeed(port, this._hass) : port.adm ? this._t("card.port.no_link") : this._t("card.port.disabled"),
         up ? this._t("card.port.in_out", { in: fmtRate(port.in), out: fmtRate(port.out) }) : "",
         port.pw ? `PoE ${port.pw} W` : port.poe === "delivering" ? this._t("card.port.poe_on") : "",
         port.lag ? this._t("card.port.trunk", { lag: port.lag }) : "",
@@ -1254,7 +1263,7 @@ class BackplaneCard extends HTMLElement {
       const shared = lanes[0].lag && lanes.every((p) => p.lag === lanes[0].lag) ? lagColor[lanes[0].lag] : null;
       const cells = lanes
         .map((p, k) => {
-          const color = p.up ? speedColor(p.spd) : p.adm ? "#3a3a3a" : "#7a2a2a";
+          const color = p.up ? portColor(p) : p.adm ? "#3a3a3a" : "#7a2a2a";
           const rate = Math.max(p.in, p.out);
           const util = p.up && p.spd ? Math.min(1, Math.sqrt(rate / (p.spd * 1e6))) : 0;
           const blink = p.up ? blinkDuration(rate) : null;
@@ -1282,7 +1291,7 @@ class BackplaneCard extends HTMLElement {
     const place = (port, x, y, bottom, isFiber) => {
       if (port.lanes) return placeBreakout(port, x, y, bottom);
       const up = port.up;
-      const color = up ? speedColor(port.spd) : port.adm ? "#3a3a3a" : "#7a2a2a";
+      const color = up ? portColor(port) : port.adm ? "#3a3a3a" : "#7a2a2a";
       const util = up && port.spd ? Math.max(port.in, port.out) / (port.spd * 1e6) : 0;
       const utilWidth = up ? Math.max(util > 0 ? 2 : 0, Math.min(1, Math.sqrt(util)) * (PW - 8)) : 0;
       const blink = up ? blinkDuration(Math.max(port.in, port.out)) : null;
@@ -1477,7 +1486,7 @@ class BackplaneCard extends HTMLElement {
       port.up && port.spd ? `${((Math.max(port.in, port.out) / (port.spd * 1e6)) * 100).toFixed(2)} %` : "-";
     const fields = [
       kv(this._t("card.detail.status"), port.up ? this._t("card.port.link_up") : port.adm ? this._t("card.port.no_link") : this._t("card.port.disabled"), port.up ? "#69f0ae" : "#ff8a80"),
-      kv(this._t("card.detail.speed"), port.up ? speedLabel(port.spd, this._hass) : "-", port.up ? speedColor(port.spd) : null),
+      kv(this._t("card.detail.speed"), port.up ? portSpeed(port, this._hass) : "-", port.up ? portColor(port) : null),
       kv(this._t("card.detail.in"), fmtRate(port.in), IN_COLOR),
       kv(this._t("card.detail.out"), fmtRate(port.out), OUT_COLOR),
       port.sfp ? kv(this._t("card.detail.transceiver"), port.sfp.type || "SFP") : "",

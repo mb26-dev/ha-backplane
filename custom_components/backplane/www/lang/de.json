@@ -39,6 +39,7 @@
 
   "card.legend.dots_tagged": "Punkte = getaggt",
   "card.port.no_link": "kein Link",
+  "card.port.standby": "Standby",
   "card.port.disabled": "deaktiviert",
   "card.port.link_up": "Link aktiv",
   "card.port.in_out": "ein {in} / aus {out}",
