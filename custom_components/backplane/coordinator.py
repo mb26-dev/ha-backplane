@@ -86,6 +86,7 @@ from .const import (
     CDP_DEVICE_ID,
     CDP_DEVICE_PORT,
     CDP_PLATFORM,
+    CDP_SYS_NAME,
     IFTYPE_ETHERNET,
     IFTYPE_LAG,
     HP_XCVR_RX_POWER,
@@ -707,6 +708,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ("device_port", CDP_DEVICE_PORT),
                 ("platform", CDP_PLATFORM),
                 ("caps", CDP_CAPABILITIES),
+                ("sys_name", CDP_SYS_NAME),
             ):
                 columns[key] = await client.walk(oid)
         except (SnmpError, OSError) as err:

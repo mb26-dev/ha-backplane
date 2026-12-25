@@ -402,7 +402,9 @@ def cdp_neighbours(
     """Neighbours from CISCO-CDP-MIB cdpCacheTable, keyed by local ifIndex.
 
     ``columns`` maps "address_type", "address", "device_id", "device_port",
-    "platform" and "caps" to their walked column (suffix ifIndex.deviceIndex).
+    "platform", "caps" and "sys_name" to their walked column (suffix
+    ifIndex.deviceIndex). Cisco small business switches send their bare MAC as
+    device id, so the system name is preferred and the device id is the fallback.
     Ports in ``skip`` already have an LLDP neighbour and are left alone; for a
     port with several CDP entries the lowest device index wins.
     """
@@ -414,7 +416,9 @@ def cdp_neighbours(
         if_index = suffix[0]
         if if_index not in ports or if_index in skip or if_index in out:
             continue
-        name = _CDP_SERIAL.sub("", _cdp_text(ids.get(suffix)))
+        name = _cdp_text((columns.get("sys_name") or {}).get(suffix)) or _CDP_SERIAL.sub(
+            "", _cdp_text(ids.get(suffix))
+        )
         ip = cdp_ipv4((columns.get("address_type") or {}).get(suffix), (columns.get("address") or {}).get(suffix))
         if not name and not ip:
             continue
