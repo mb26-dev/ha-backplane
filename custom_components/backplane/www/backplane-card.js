@@ -243,7 +243,7 @@ const SPEED_COLORS = [
   [100, "#ff9f1a", "100M"],
   [1, "#ff5252", "10M"],
 ];
-const STANDBY_COLOR = "#78909c";
+const STANDBY_COLOR = "#9ecbf2";
 const LAG_COLORS = ["#b388ff", "#69f0ae", "#ff80ab", "#40c4ff"];
 const IN_COLOR = "#ffd700";
 const GRADE_COLORS = { healthy: "#69f0ae", warning: "#ffb300", critical: "#ff5252" };

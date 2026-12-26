@@ -13,6 +13,8 @@ const = importlib.import_module("backplane.const")
 health = importlib.import_module("backplane.health")
 
 HARNESS = pathlib.Path(__file__).resolve().parent / "panel_harness.js"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+STANDBY_COLOR = "#9ecbf2"
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 
 PORTS = {75: {"name": "gi27"}, 76: {"name": "gi28"}}
@@ -109,5 +111,13 @@ def test_panel_draws_standby_ports_without_the_slow_link_colour():
 
     assert "#ff5252" in render(port())
     svg = render(port(sb=True))
-    assert "#ff5252" not in svg and "#78909c" in svg
+    assert "#ff5252" not in svg and STANDBY_COLOR in svg
     assert "10 Mbit \u00b7 standby" in svg
+
+
+
+def test_standby_colour_is_pale_blue_and_not_a_speed_colour():
+    src = (ROOT / "custom_components/backplane/www/backplane-card.js").read_text(encoding="utf-8")
+    assert f'const STANDBY_COLOR = "{STANDBY_COLOR}";' in src
+    speeds = src.split("const SPEED_COLORS = [", 1)[1].split("];", 1)[0]
+    assert STANDBY_COLOR not in speeds
