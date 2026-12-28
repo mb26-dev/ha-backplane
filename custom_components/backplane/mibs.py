@@ -357,6 +357,30 @@ def lacp_members(
     return found
 
 
+def remember_lag_members(
+    current: dict[int, list[int]], memory: dict[int, list[int]], ports: dict[int, dict[str, Any]]
+) -> dict[int, list[int]]:
+    """Keep the last known members of a trunk whose links are all down (issue #20).
+
+    IEEE8023-LAG-MIB only attaches active ports, so a trunk loses its members
+    when every link fails and would vanish from the legend. Members seen in an
+    earlier discovery are kept while they are still ports of this switch.
+    Updates ``memory`` in place and returns the merged membership.
+    """
+    merged = {agg: list(members) for agg, members in current.items() if members}
+    taken = {m for members in merged.values() for m in members}
+    for agg, members in memory.items():
+        if agg in merged or ports.get(agg, {}).get("kind") != "lag":
+            continue
+        kept = [m for m in members if m not in taken and ports.get(m, {}).get("kind") == "eth"]
+        if kept:
+            merged[agg] = kept
+            taken.update(kept)
+    memory.clear()
+    memory.update({agg: list(members) for agg, members in merged.items()})
+    return merged
+
+
 def lag_speed(lag_speed_mbit: int, member_speeds: list[int]) -> int:
     """Aggregate capacity: the sum of active members when the switch reports less."""
     total = sum(s for s in member_speeds if s > 0)

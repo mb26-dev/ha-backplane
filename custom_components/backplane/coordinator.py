@@ -137,6 +137,7 @@ from .mibs import (
     fix_speed,
     lacp_members,
     lag_speed,
+    remember_lag_members,
     mikrotik_optics,
     parse_descr,
     parse_port_lines,
@@ -289,6 +290,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._known_loaded = False
         self._prev_speed: dict[int, int] = {}
         self._standby = StandbyTracker()
+        self._lag_memory: dict[int, list[int]] = {}
         self._fdb: dict[int, list[str]] = {}
         self._arp: dict[str, str] = {}
         self._fdb_ts = 0.0
@@ -568,6 +570,8 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 attached = {}
             for agg, members in lacp_members(attached, info.ports, info.lag_members).items():
                 info.lag_members.setdefault(agg, []).extend(m for m in members if m not in info.lag_members.get(agg, []))
+        # trunks whose links are all down keep their last known members (issue #20)
+        info.lag_members = remember_lag_members(info.lag_members, self._lag_memory, info.ports)
         for members in info.lag_members.values():
             members.sort()
 

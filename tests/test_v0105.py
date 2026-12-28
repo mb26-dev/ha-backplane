@@ -121,3 +121,38 @@ def test_standby_colour_is_pale_blue_and_not_a_speed_colour():
     assert f'const STANDBY_COLOR = "{STANDBY_COLOR}";' in src
     speeds = src.split("const SPEED_COLORS = [", 1)[1].split("];", 1)[0]
     assert STANDBY_COLOR not in speeds
+
+
+# ---------------------------------------------------------------- issue #20: trunk with all links down
+
+LAG_PORTS = {
+    1: {"name": "1", "kind": "eth"},
+    2: {"name": "2", "kind": "eth"},
+    3: {"name": "3", "kind": "eth"},
+    49: {"name": "LAG1", "kind": "lag"},
+    50: {"name": "LAG2", "kind": "lag"},
+}
+
+
+def test_lag_keeps_last_members_when_all_links_are_down():
+    memory = {}
+    assert mibs.remember_lag_members({49: [2, 3]}, memory, LAG_PORTS) == {49: [2, 3]}
+    # next discovery: the switch attaches no port to LAG1 any more
+    assert mibs.remember_lag_members({}, memory, LAG_PORTS) == {49: [2, 3]}
+    assert mibs.remember_lag_members({49: []}, memory, LAG_PORTS) == {49: [2, 3]}
+
+
+def test_lag_memory_follows_new_membership_and_never_seen_groups_stay_empty():
+    memory = {}
+    mibs.remember_lag_members({49: [2, 3]}, memory, LAG_PORTS)
+    assert mibs.remember_lag_members({49: [1]}, memory, LAG_PORTS) == {49: [1]}
+    assert memory == {49: [1]}
+    assert 50 not in mibs.remember_lag_members({}, memory, LAG_PORTS)
+
+
+def test_lag_memory_drops_ports_that_moved_or_vanished():
+    memory = {49: [2, 3], 99: [1]}
+    merged = mibs.remember_lag_members({50: [3]}, memory, LAG_PORTS)
+    assert merged == {50: [3], 49: [2]}
+    ports = {k: v for k, v in LAG_PORTS.items() if k != 2}
+    assert mibs.remember_lag_members({50: [3]}, dict(merged), ports) == {50: [3]}
