@@ -193,6 +193,25 @@ const I18N_EN = {
   "map.side.errors": "Errors",
   "map.side.state": "State",
   "map.side.traffic_session": "Traffic · this session",
+  "map.side.changes": "Changes · 24 h",
+  "map.side.no_changes": "No changes in the last 24 h.",
+  "map.side.more_changes": "Show all ({count})",
+  "map.side.fewer_changes": "Show fewer",
+  "map.chg.down": "{port} went down",
+  "map.chg.up": "{port} came up at {speed}",
+  "map.chg.speed": "{port} now {new}, was {old}",
+  "map.chg.lag": "{lag} {old} → {new}",
+  "map.chg.new": "New device on {port}: {name}",
+  "map.chg.new_hidden": "New device on {port}",
+  "map.chg.offline": "Offline for {time}",
+  "map.chg.offline_now": "Went offline",
+  "map.chg.path": "Path dropped for {time}",
+  "map.tool.vlan": "VLAN",
+  "map.vlan.all": "All VLANs",
+  "map.legend.vlan_untagged": "untagged (PVID)",
+  "map.legend.vlan_tagged": "tagged only",
+  "map.legend.vlan_several": "stripes = several VLANs",
+  "map.legend.vlan_none": "no VLAN data",
 };
 
 const I18N_CACHE = { en: I18N_EN };
@@ -1786,6 +1805,36 @@ const num = (v) => {
 };
 const finite = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
+// recent changes from the integration (issue #23): known kinds, numbers forced, text as text
+const CHANGE_KINDS = ["down", "up", "speed", "new"];
+const normChange = (c) => {
+  if (!c || typeof c !== "object" || !CHANGE_KINDS.includes(c.e)) return null;
+  const t = finite(c.t);
+  if (t == null) return null;
+  const out = { t, e: c.e };
+  for (const k of ["p", "a", "lag", "m", "n", "ip"]) if (c[k] != null && c[k] !== "") out[k] = String(c[k]);
+  for (const k of ["o", "v", "lo", "lv"]) {
+    const v = finite(c[k]);
+    if (v != null) out[k] = v;
+  }
+  return out;
+};
+const CHANGE_COLORS = { down: "#ff5252", offline: "#ff5252", up: "#69f0ae", speed: "#ffb300", new: "#40c4ff", path: "#40c4ff" };
+
+// VLAN ids are plain numbers 1-4094
+const vlanId = (v) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 1 && n <= 4094 ? n : null;
+};
+const portVlans = (p, untagged, tagged) => {
+  const native = vlanId(p.vlan);
+  if (native != null) untagged.add(native);
+  for (const t of Array.isArray(p.tag) ? p.tag : []) {
+    const id = vlanId(t);
+    if (id != null && id !== native) tagged.add(id);
+  }
+};
+
 function mapDeviceName(item, state) {
   const a = (state && state.attributes) || {};
   const sys = a.system || {};
@@ -1858,6 +1907,8 @@ function buildMapGraph(hass, config) {
       conn,
       totals: a.totals || {},
       ports,
+      changes: (Array.isArray(a.changes) ? a.changes : []).map(normChange).filter(Boolean),
+      vlanNames: sys.vlans && typeof sys.vlans === "object" ? sys.vlans : {},
       internet: typeof item.internet === "boolean" ? item.internet : null,
       router: ports.some((p) => p.k === "eth" && isWanPort(p)) || /router|openwrt/i.test(`${sys.model} ${sys.descr}`),
     });
@@ -2004,11 +2055,44 @@ function buildMapGraph(hass, config) {
     }
   }
 
+  // VLANs per link: untagged (PVID) and tagged ones of the ports on either side
+  for (const e of edges.values()) {
+    const untagged = new Set();
+    const tagged = new Set();
+    const own = e.kind === "clients" ? (nodes.get(e.b) || {}).rows || [] : Object.values(e.sides).flatMap((s) => s.ports);
+    for (const p of own) portVlans(p, untagged, tagged);
+    for (const id of untagged) tagged.delete(id);
+    e.vlanU = [...untagged].sort((x, y) => x - y);
+    e.vlanT = [...tagged].sort((x, y) => x - y);
+  }
+  const vlanNames = {};
+  const allVlans = new Set();
+  for (const n of nodes.values()) {
+    const set = new Set();
+    if (n.kind === "device") {
+      for (const p of n.ports) {
+        const u = new Set();
+        const t = new Set();
+        portVlans(p, u, t);
+        for (const id of [...u, ...t]) set.add(id);
+      }
+      for (const [k, v] of Object.entries(n.vlanNames)) {
+        const id = vlanId(k);
+        const name = String(v == null ? "" : v).trim();
+        if (id != null && name && !(id in vlanNames) && name !== `VLAN${id}` && name !== `VLAN ${id}` && name !== String(id)) vlanNames[id] = name;
+      }
+    }
+    for (const e of edges.values()) if (e.a === n.id || e.b === n.id) for (const id of [...e.vlanU, ...e.vlanT]) set.add(id);
+    n.vlans = [...set];
+    for (const id of set) allVlans.add(id);
+  }
+  const vlans = [...allVlans].sort((x, y) => x - y).map((id) => ({ id, name: vlanNames[id] || "" }));
+
   // DOM keys carry no names or addresses (exports with hidden names stay anonymous)
   const byKey = new Map();
   [...nodes.values()].forEach((n, i) => { n.key = `n${i}`; byKey.set(n.key, n.id); });
   [...edges.values()].forEach((e, i) => { e.key = `e${i}`; byKey.set(e.key, e.id); });
-  return { nodes, edges, sites, items, byKey };
+  return { nodes, edges, sites, items, byKey, vlans };
 }
 
 // Tree layout per site: the uplink on top (or left), every network device under
@@ -2192,6 +2276,18 @@ const MAP_STYLE = `
   .clrow b { color: var(--_bp-a); font-weight: 600; }
   .clrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spk { width: 100%; height: 46px; display: block; margin-top: 6px; }
+  .vbar { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px; }
+  .vc { font: inherit; font-size: 11.5px; cursor: pointer; padding: 3px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; color: var(--primary-text-color, #eee); background: color-mix(in srgb, var(--primary-text-color, #eee) 4%, transparent); border: 1px solid color-mix(in srgb, var(--primary-text-color, #eee) 16%, transparent); }
+  .vc i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .vc.on { border-color: var(--_bp-a); background: color-mix(in srgb, var(--_bp-a) 14%, transparent); font-weight: 600; }
+  .vc.off { opacity: .45; }
+  .chg { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--_bp-a) 8%, transparent); cursor: pointer; }
+  .chg:hover { background: color-mix(in srgb, var(--_bp-a) 6%, transparent); }
+  .chg .tm { font-family: var(--code-font-family, monospace); font-size: 11px; opacity: .65; padding-top: 1px; white-space: nowrap; min-width: 38px; }
+  .chg .tx { overflow-wrap: anywhere; line-height: 1.4; }
+  .chg .tx i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .chg .dv { grid-column: 2; font-size: 10.5px; opacity: .55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chgs.all { max-height: 340px; overflow-y: auto; }
   @keyframes bp-dash { to { stroke-dashoffset: -22; } }
 `;
 
@@ -2207,6 +2303,10 @@ class BackplaneMap extends HTMLElement {
     this._pending = false;
     this._anon = null;
     this._orient = null;
+    this._vlan = false;
+    this._vlanSel = null;
+    this._chgAll = false;
+    this._now = null;
   }
 
   static getStubConfig(hass) {
@@ -2417,6 +2517,8 @@ class BackplaneMap extends HTMLElement {
     const height = Math.max(300, Math.min(1400, num(this._config.height) || (this._narrow ? 460 : 560)));
     const showSide = this._config.details !== false;
     const vertical = this._orientation !== "horizontal";
+    if (!g.vlans.length) this._vlan = false;
+    if (this._vlanSel != null && !g.vlans.some((v) => v.id === this._vlanSel)) this._vlanSel = null;
 
     const header = `<div class="mhdr">
       <div><div class="mttl">${esc(title)}</div>
@@ -2431,18 +2533,14 @@ class BackplaneMap extends HTMLElement {
       <button class="tb" data-act="fit">${esc(this._t("map.tool.fit"))}</button>
       <button class="tb" data-act="reset" title="${esc(this._t("map.tool.reset_title"))}">${esc(this._t("map.tool.reset"))}</button>
       <button class="tb ${this._hidden ? "on" : ""}" data-act="names">${esc(this._t("map.tool.hide_names"))}</button>
+      ${g.vlans.length ? `<button class="tb ${this._vlan ? "on" : ""}" data-act="vlan">${esc(this._t("map.tool.vlan"))}</button>` : ""}
       <button class="tb right" data-act="png">${esc(this._t("map.tool.export_png"))}</button>
       <button class="tb" data-act="svg">SVG</button>
     </div>`;
     const svg = `<svg id="map" xmlns="http://www.w3.org/2000/svg" font-family="var(--primary-font-family, sans-serif)"><g id="vp">${this._svgContent(lay)}</g></svg>`;
-    const legend = `<div class="mlegend">
-      <span><i style="border-color:#69f0ae"></i>${esc(this._t("map.legend.load_low"))}</span><span><i style="border-color:#ffb300"></i>30&ndash;70 %</span>
-      <span><i style="border-color:#ff5252"></i>&gt; 70 %</span><span><i style="border-color:${MAP_UNKNOWN};border-top-width:6px"></i>${esc(this._t("map.legend.thicker_faster"))}</span>
-      <span><i style="border-color:${MAP_DOWN};border-top-style:dashed"></i>${esc(this._t("common.down"))}</span>
-      ${this._config.vpn ? `<span><i style="border-color:${MAP_VPN};border-top-style:dashed"></i>${esc(this._vpnLabel())}</span>` : ""}
-      <span>${esc(this._t("map.legend.hint"))}</span></div>`;
+    const legend = this._legend();
     const body = `<div class="mbody ${this._narrow || !showSide ? "narrow" : ""}">
-      <div><div class="stage" style="height:${height}px">${svg}</div>${legend}</div>
+      <div>${this._vlanBar()}<div class="stage" style="height:${height}px">${svg}</div>${legend}</div>
       ${showSide ? `<div class="side">${this._sidePanel()}</div>` : ""}</div>`;
     this.shadowRoot.innerHTML = `<style>${STYLE}${MAP_STYLE}</style><ha-card style="${esc(appearanceVars(this._config))}">${header}${tools}${body}</ha-card>`;
     this._svg = this.shadowRoot.getElementById("map");
@@ -2454,6 +2552,48 @@ class BackplaneMap extends HTMLElement {
       requestAnimationFrame(() => this._auto && this._fit());
       setTimeout(() => this._auto && this._fit(), 400);
     } else this._applyView();
+  }
+
+  _legend() {
+    const vpn = this._config.vpn ? `<span><i style="border-color:${MAP_VPN};border-top-style:dashed"></i>${esc(this._vpnLabel())}</span>` : "";
+    const down = `<span><i style="border-color:${MAP_DOWN};border-top-style:dashed"></i>${esc(this._t("common.down"))}</span>`;
+    if (this._vlan) {
+      return `<div class="mlegend">
+      <span><i style="border-color:#bbb"></i>${esc(this._t("map.legend.vlan_untagged"))}</span>
+      <span><i style="border-color:#bbb;border-top-style:dashed"></i>${esc(this._t("map.legend.vlan_tagged"))}</span>
+      <span><i style="border-image:linear-gradient(90deg, ${VLAN_COLORS[0]} 0 33%, ${VLAN_COLORS[1]} 33% 66%, ${VLAN_COLORS[2]} 66%) 1"></i>${esc(this._t("map.legend.vlan_several"))}</span>
+      <span><i style="border-color:${MAP_UNKNOWN}"></i>${esc(this._t("map.legend.vlan_none"))}</span>${down}${vpn}</div>`;
+    }
+    return `<div class="mlegend">
+      <span><i style="border-color:#69f0ae"></i>${esc(this._t("map.legend.load_low"))}</span><span><i style="border-color:#ffb300"></i>30&ndash;70 %</span>
+      <span><i style="border-color:#ff5252"></i>&gt; 70 %</span><span><i style="border-color:${MAP_UNKNOWN};border-top-width:6px"></i>${esc(this._t("map.legend.thicker_faster"))}</span>
+      ${down}${vpn}
+      <span>${esc(this._t("map.legend.hint"))}</span></div>`;
+  }
+
+  // VLAN overlay (Meraki / Omada style): one chip per VLAN with its name, tap to show only that VLAN
+  _vlanBar() {
+    if (!this._vlan) return "";
+    const f = this._vlanSel;
+    const chips = this._graph.vlans.map(
+      (v) => `<button class="vc ${f === v.id ? "on" : f != null ? "off" : ""}" data-vlan="${esc(v.id)}"><i style="background:${this._vlanColor(v.id)}"></i>${esc(v.id)}${v.name ? ` &middot; ${esc(v.name)}` : ""}</button>`,
+    );
+    return `<div class="vbar"><button class="vc ${f == null ? "on" : ""}" data-vlan="all">${esc(this._t("map.vlan.all"))}</button>${chips.join("")}</div>`;
+  }
+
+  _vlanColor(id) {
+    const i = this._graph.vlans.findIndex((v) => v.id === id);
+    return i < 0 ? MAP_UNKNOWN : VLAN_COLORS[i % VLAN_COLORS.length];
+  }
+
+  // how a link looks in the VLAN overlay; null when the overlay is off
+  _vlanEdge(e) {
+    if (!this._vlan) return null;
+    const all = [...(e.vlanU || []), ...(e.vlanT || [])];
+    const f = this._vlanSel;
+    if (f != null) return all.includes(f) ? { colors: [this._vlanColor(f)], dashed: !(e.vlanU || []).includes(f), ids: [f] } : { dim: true };
+    if (!all.length) return { colors: [MAP_UNKNOWN], dashed: false, ids: [] };
+    return { colors: all.slice(0, 6).map((id) => this._vlanColor(id)), dashed: !(e.vlanU || []).length, ids: all };
   }
 
   _vpnLabel() {
@@ -2596,17 +2736,33 @@ class BackplaneMap extends HTMLElement {
     const d = mapPath(P[top], P[bottom], vertical);
     const selected = this._sel && this._sel.type === "edge" && this._sel.id === e.id;
     const hit = `<path class="hit" d="${d}" stroke-width="16"/>`;
+    const ov = this._vlanEdge(e);
+    const dim = `<path d="${d}" fill="none" stroke="${MAP_UNKNOWN}" stroke-width="1.4" opacity=".14"/>`;
+    if (ov && ov.dim) return `<g class="edge" data-edge="${e.key}">${hit}${dim}</g>`;
     if (e.kind === "clients") {
-      return `<g class="edge" data-edge="${e.key}">${hit}<path d="${d}" fill="none" stroke="${MAP_UNKNOWN}" stroke-width="1.6" stroke-dasharray="2 5" opacity=".8"/></g>`;
+      return `<g class="edge" data-edge="${e.key}">${hit}<path d="${d}" fill="none" stroke="${ov ? ov.colors[0] : MAP_UNKNOWN}" stroke-width="1.6" stroke-dasharray="2 5" opacity=".8"/></g>`;
     }
     if (e.kind === "uplink") {
       return `<g class="edge" data-edge="${e.key}">${hit}<path d="${d}" fill="none" stroke="${MAP_UNKNOWN}" stroke-width="2.4" opacity=".7"/></g>`;
     }
-    const color = e.down ? MAP_DOWN : utilColor(e.util);
+    const color = e.down ? MAP_DOWN : ov ? ov.colors[0] : utilColor(e.util);
     const w = linkWidth(e.trunk ? e.linkSpd : e.spd);
     const glow = selected ? `<path d="${d}" fill="none" stroke="#fff" stroke-width="${w + 6}" opacity=".18"/>` : "";
     let lines;
-    if (e.down) {
+    if (ov && !e.down) {
+      // one colour per VLAN, several VLANs as stripes; tagged-only links dashed
+      const width = e.trunk ? w * 2 + 1 : w;
+      if (ov.colors.length === 1) {
+        lines = `<path d="${d}" fill="none" stroke="${ov.colors[0]}" stroke-width="${width}" ${ov.dashed ? 'stroke-dasharray="9 6"' : 'stroke-linecap="round"'}/>`;
+      } else {
+        const seg = ov.dashed ? 7 : 10;
+        const gap = ov.dashed ? 6 : 0;
+        const period = (seg + gap) * ov.colors.length;
+        lines = ov.colors
+          .map((c, i) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${width}" stroke-dasharray="${seg} ${period - seg}" stroke-dashoffset="${-i * (seg + gap)}"/>`)
+          .join("");
+      }
+    } else if (e.down) {
       lines = `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.2" stroke-dasharray="7 6"/>`;
     } else if (e.trunk) {
       lines = `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w * 2 + 3}"/><path d="${d}" fill="none" stroke="#141414" stroke-width="${w * 2 - 3}"/>`;
@@ -2633,9 +2789,12 @@ class BackplaneMap extends HTMLElement {
     const anchor = vertical ? (p2.x >= p1.x ? "start" : "end") : "middle";
     const topEnd = e.ends[top] || e.ends[bottom] || { ports: [] };
     const portName = topEnd.lag || (topEnd.ports[0] ? shortPort(topEnd.ports[0]) : "");
+    const vlanText = ov && ov.ids.length ? `VLAN ${ov.ids.slice(0, 3).join(", ")}${ov.ids.length > 3 ? ` +${ov.ids.length - 3}` : ""}` : "";
     const text = e.down
       ? `${portName ? `${portName} · ` : ""}${this._t("common.down")}${e.downFor ? ` ${fmtDur(e.downFor)}` : ""}`
-      : `${portName}${e.util != null ? ` · ${e.util < 1 && e.util > 0 ? "<1" : Math.round(e.util)} %` : ""}`;
+      : ov
+        ? [portName, vlanText].filter(Boolean).join(" · ")
+        : `${portName}${e.util != null ? ` · ${e.util < 1 && e.util > 0 ? "<1" : Math.round(e.util)} %` : ""}`;
     const label = text
       ? `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" fill="${e.down ? MAP_DOWN : color}" paint-order="stroke" stroke="#111" stroke-width="3" stroke-opacity=".6">${esc(text)}</text>`
       : "";
@@ -2655,6 +2814,13 @@ class BackplaneMap extends HTMLElement {
   }
 
   _nodeSvg(n, p) {
+    const svg = this._nodeShape(n, p);
+    // VLAN filter: nodes without the VLAN fade out
+    if (this._vlan && this._vlanSel != null && !(n.vlans || []).includes(this._vlanSel)) return svg.replace('<g class="node"', '<g opacity=".25" class="node"');
+    return svg;
+  }
+
+  _nodeShape(n, p) {
     const below = this._lay && !this._lay.vertical;
     const selected = this._sel && this._sel.type === "node" && this._sel.id === n.id;
     const name = clip(this._label(n), 20);
@@ -2711,6 +2877,7 @@ class BackplaneMap extends HTMLElement {
           ? hot.map((e) => `<div class="clrow" data-pick-edge="${e.key}" style="cursor:pointer"><b style="color:${utilColor(e.util)}">${esc(Math.round(e.util))} %</b><span>${nameOf(e.a)} &harr; ${nameOf(e.b)}</span><span>${esc(fmtRate(Math.max(e.in, e.out)))}</span></div>`).join("")
           : `<p>${esc(this._t("map.side.no_load_data"))}</p>`
       }</div>
+      ${this._changesSection(null, this._chgAll ? 50 : 8)}
       <div class="sec"><h5>${esc(this._t("map.side.how_found"))}</h5><p>${esc(this._t("map.side.how_found_body"))}</p></div>`;
   }
 
@@ -2755,6 +2922,7 @@ class BackplaneMap extends HTMLElement {
         ${this._kc(this._t("card.chip.path_drops_24h"), `${num(c.path_drops_24h)}`)}
       </div>
       ${findings.length ? `<div class="sec"><h5>${esc(this._t("card.box.health"))}</h5>${findings.slice(0, 4).map((f) => `<div class="fd"><i style="background:${LEVEL_COLORS[f.level] || "#888"}"></i><span>${esc(f.msg)}</span></div>`).join("")}</div>` : ""}
+      ${this._changesSection(n.id, 6)}
       <div class="sec"><p class="close" data-more="${esc(n.entity)}">${esc(this._t("map.side.open_entity"))} &rarr;</p></div>`;
   }
 
@@ -2797,6 +2965,81 @@ class BackplaneMap extends HTMLElement {
         ${this._kc(this._t("map.side.state"), e.down ? `${this._t("common.down")}${e.downFor ? ` ${fmtDur(e.downFor)}` : ""}` : this._t("common.up"))}
       </div>
       <div class="sec"><h5>${esc(this._t("map.side.traffic_session"))}</h5>${spark}</div>`;
+  }
+
+  // ------------------------------------------------------------ changes · 24 h
+
+  // port changes and new devices from the integration plus outages and path drops from conn.outages
+  _changes(onlyId = null) {
+    const now = this._now != null ? this._now : Date.now() / 1000;
+    const rows = [];
+    for (const n of this._graph.nodes.values()) {
+      if (n.kind !== "device" || (onlyId && n.id !== onlyId)) continue;
+      for (const c of n.changes || []) if (now - c.t <= 86400) rows.push({ ...c, dev: n });
+      const outages = n.conn && Array.isArray(n.conn.outages) ? n.conn.outages : [];
+      for (const o of outages) {
+        if (!Array.isArray(o)) continue;
+        const start = finite(o[0]);
+        const end = finite(o[1]);
+        if (start == null || now - (end == null ? now : end) > 86400) continue;
+        rows.push({ t: start, e: o[2] === "path" ? "path" : "offline", end, dev: n });
+      }
+    }
+    rows.sort((x, y) => y.t - x.t);
+    return rows.slice(0, 50);
+  }
+
+  _changeText(c) {
+    const spd = (v) => speedLabel(v, this._hass);
+    const port = c.p ? `${shortPort(c.p)}${c.a && !this._hidden ? ` (${c.a})` : ""}` : "";
+    let text;
+    if (c.e === "down") text = this._t("map.chg.down", { port });
+    else if (c.e === "up") text = this._t("map.chg.up", { port, speed: c.v ? spd(c.v) : "?" });
+    else if (c.e === "speed") text = this._t("map.chg.speed", { port, old: spd(c.o), new: spd(c.v) });
+    else if (c.e === "new") text = this._hidden ? this._t("map.chg.new_hidden", { port }) : this._t("map.chg.new", { port, name: c.n || c.m || "?" });
+    else if (c.e === "path") text = this._t("map.chg.path", { time: fmtDur(Math.max(0, (c.end == null ? (this._now != null ? this._now : Date.now() / 1000) : c.end) - c.t)) });
+    else text = c.end == null ? this._t("map.chg.offline_now") : this._t("map.chg.offline", { time: fmtDur(Math.max(0, c.end - c.t)) });
+    if (c.lag && c.lo != null && c.lv != null) text += ` · ${this._t("map.chg.lag", { lag: c.lag, old: spd(c.lo), new: spd(c.lv) })}`;
+    return text;
+  }
+
+  // what a tap on a change selects: the link of that port, the endpoint bubble or the device
+  _changeTarget(c) {
+    const g = this._graph;
+    if (c.p && c.e !== "offline" && c.e !== "path") {
+      for (const e of g.edges.values()) {
+        const end = e.ends && e.ends[c.dev.id];
+        if (end && (end.ports.includes(c.p) || end.lag === c.p)) return `data-pick-edge="${e.key}"`;
+      }
+      const bubble = g.nodes.get(`c:${c.dev.id}`);
+      if (bubble && bubble.rows.some((p) => p.n === c.p)) return `data-pick-node="${bubble.key}"`;
+    }
+    return `data-pick-node="${c.dev.key}"`;
+  }
+
+  _changeTime(t) {
+    try {
+      return new Date(t * 1000).toLocaleTimeString(bpLang(this._hass), { hour: "2-digit", minute: "2-digit" });
+    } catch (err) {
+      return "";
+    }
+  }
+
+  _changesSection(onlyId, limit) {
+    const rows = this._changes(onlyId);
+    const head = `<h5>${esc(this._t("map.side.changes"))}</h5>`;
+    if (!rows.length) return `<div class="sec">${head}<p>${esc(this._t("map.side.no_changes"))}</p></div>`;
+    const list = rows
+      .slice(0, limit)
+      .map(
+        (c) => `<div class="chg" ${this._changeTarget(c)}><span class="tm">${esc(this._changeTime(c.t))}</span><span class="tx"><i style="background:${CHANGE_COLORS[c.e] || MAP_UNKNOWN}"></i>${esc(this._changeText(c))}</span>${onlyId ? "" : `<span class="dv">${esc(this._label(c.dev))}</span>`}</div>`,
+      )
+      .join("");
+    const more =
+      onlyId || rows.length <= 8
+        ? ""
+        : `<p class="close" data-act="chg_all" style="margin-top:6px">${esc(this._chgAll ? this._t("map.side.fewer_changes") : this._t("map.side.more_changes", { count: rows.length }))}</p>`;
+    return `<div class="sec">${head}<div class="chgs ${this._chgAll && !onlyId ? "all" : ""}">${list}</div>${more}</div>`;
   }
 
   _kc(k, v) {
@@ -3016,7 +3259,7 @@ class BackplaneMap extends HTMLElement {
 
   _onClick(ev) {
     const path = ev.composedPath();
-    const act = path.find((el) => el.dataset && (el.dataset.act || el.dataset.pickEdge || el.dataset.more));
+    const act = path.find((el) => el.dataset && (el.dataset.act || el.dataset.pickEdge || el.dataset.pickNode || el.dataset.vlan || el.dataset.more));
     if (act && act.dataset.more) {
       const event = new Event("hass-more-info", { bubbles: true, composed: true });
       event.detail = { entityId: act.dataset.more };
@@ -3025,6 +3268,17 @@ class BackplaneMap extends HTMLElement {
     }
     if (act && act.dataset.pickEdge) {
       this._sel = { type: "edge", id: this._graph.byKey.get(act.dataset.pickEdge) };
+      this._render();
+      return;
+    }
+    if (act && act.dataset.pickNode) {
+      this._sel = { type: "node", id: this._graph.byKey.get(act.dataset.pickNode) };
+      this._render();
+      return;
+    }
+    if (act && act.dataset.vlan) {
+      const id = vlanId(act.dataset.vlan);
+      this._vlanSel = id == null || id === this._vlanSel ? null : id;
       this._render();
       return;
     }
@@ -3048,6 +3302,12 @@ class BackplaneMap extends HTMLElement {
         this._render();
       } else if (a === "clear") {
         this._sel = null;
+        this._render();
+      } else if (a === "vlan") {
+        this._vlan = !this._vlan;
+        this._render();
+      } else if (a === "chg_all") {
+        this._chgAll = !this._chgAll;
         this._render();
       } else if (a === "png" || a === "svg") this._export(a);
       return;

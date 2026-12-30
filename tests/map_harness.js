@@ -18,11 +18,22 @@ const out = new Function("input", `${src}
   map._lay = lay;
   map._sel = input.sel || null;
   map._anon = input.anon == null ? null : input.anon;
+  map._vlan = !!input.vlan;
+  map._vlanSel = input.vlanSel == null ? null : input.vlanSel;
+  map._now = input.now == null ? null : input.now;
+  map._chgAll = !!input.chgAll;
   const svg = map._svgContent(lay);
   const side = map._sidePanel();
+  const legend = map._legend();
+  const vbar = map._vlanBar();
   return {
     nodes: [...graph.nodes.values()].map((n) => ({ id: n.id, kind: n.kind, name: n.name, site: n.site, up: n.up, count: n.count || 0, gateway: !!n.gateway })),
-    edges: [...graph.edges.values()].map((e) => ({ id: e.id, kind: e.kind, trunk: !!e.trunk, count: e.count || 0, lag: e.lag || "", util: e.util, down: !!e.down, spd: e.spd || 0 })),
+    edges: [...graph.edges.values()].map((e) => ({ id: e.id, key: e.key, kind: e.kind, trunk: !!e.trunk, count: e.count || 0, lag: e.lag || "", util: e.util, down: !!e.down, spd: e.spd || 0, vlanU: e.vlanU, vlanT: e.vlanT })),
+    vlans: graph.vlans,
+    nodeVlans: Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.vlans])),
+    nodeKeys: Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.key])),
+    legend,
+    vbar,
     pos: lay.pos,
     frames: lay.frames.map((f) => ({ name: f.site.name, x: f.x, y: f.y, w: f.w, h: f.h })),
     svg,

@@ -119,6 +119,7 @@ from .const import (
 )
 from .config_flow import build_client
 from . import hardware as hw
+from .changes import ChangeLog
 from .health import StandbyTracker, evaluate
 from .mibs import (
     poe_watts,
@@ -282,6 +283,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._new_device_events = bool(entry.options.get(CONF_NEW_DEVICE_EVENTS, True))
         # reachability (24 h outages) and known MAC addresses, persisted
         self.reach = Reachability()
+        self.changes = ChangeLog()
         self._known_store: Store[dict[str, Any]] = Store(
             hass, 1, f"{DOMAIN}.known.{entry.entry_id}"
         )
@@ -445,6 +447,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "seeded": self._known_seeded,
             "macs": self._known,
             "reach": self.reach.to_dict(),
+            "changes": self.changes.to_list(),
         }
 
     async def _known_prepare(self) -> None:
@@ -457,6 +460,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._known = dict(stored.get("macs") or {})
             self._known_seeded = bool(stored.get("seeded"))
             self.reach.restore(stored.get("reach"), time.time())
+            self.changes.restore(stored.get("changes"), time.time())
 
     def view(self) -> dict[str, Any] | None:
         """Last data with the current reachability; re-evaluated while offline."""
@@ -863,6 +867,11 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 and len(macs) <= MAX_MACS_PER_PORT
             }
             new = find_new_macs(self._known, fdb, eligible)
+            for if_index, mac in new:
+                item = self._resolve_macs([mac])[0]
+                self.changes.new_device(
+                    now, names.get(if_index, str(if_index)), mac, item.get("n") or item.get("v"), item.get("ip")
+                )
             if new and self._new_device_events:
                 for if_index, mac in new:
                     item = self._resolve_macs([mac])[0]
@@ -925,6 +934,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await self._update()
         except UpdateFailed:
             self.reach.fail(time.time())
+            self.changes.reset_baseline()
             self._known_store.async_delay_save(self._known_data, 60)
             raise
 
@@ -1278,6 +1288,9 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         self.reach.ok(now, self._boot_ts)
         data["conn"] = self.reach.snapshot(now)
+        if self.changes.observe(ports, now):
+            self._known_store.async_delay_save(self._known_data, 60)
+        data["changes"] = self.changes.snapshot(now)
         data["health"] = evaluate(data)
         self._vol_store.async_delay_save(self._vol_data, 120)
         return data

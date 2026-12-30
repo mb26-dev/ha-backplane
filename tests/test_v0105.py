@@ -156,3 +156,105 @@ def test_lag_memory_drops_ports_that_moved_or_vanished():
     assert merged == {50: [3], 49: [2]}
     ports = {k: v for k, v in LAG_PORTS.items() if k != 2}
     assert mibs.remember_lag_members({50: [3]}, dict(merged), ports) == {50: [3]}
+
+
+# ---------------------------------------------------------------- recent changes (issue #23)
+
+changes = importlib.import_module("backplane.changes")
+
+
+def ports(**state):
+    """Two members gi1/gi2 of Trk1 plus an access port gi3; state overrides (up, spd)."""
+    base = {
+        "gi1": (True, 1000),
+        "gi2": (True, 1000),
+        "gi3": (True, 1000),
+        "Trk1": (True, 2000),
+        "vlan1": (True, 1000),
+    }
+    base.update(state)
+    out = []
+    for name, (up, spd) in base.items():
+        port = {"n": name, "a": "", "k": "eth", "up": up, "spd": spd if up else 0}
+        if name in ("gi1", "gi2"):
+            port["lag"] = "Trk1"
+        if name == "Trk1":
+            port["k"] = "lag"
+        if name == "gi3":
+            port["a"] = "office-ap"
+        if name == "vlan1":
+            port["virt"] = True
+        out.append(port)
+    return out
+
+
+def test_changes_first_poll_is_baseline():
+    log = changes.ChangeLog()
+    assert log.observe(ports(gi3=(False, 0)), 1000) == []
+    assert log.snapshot(1000) == []
+
+
+def test_changes_link_and_speed():
+    log = changes.ChangeLog()
+    log.observe(ports(), 1000)
+    found = log.observe(ports(gi3=(True, 100)), 1060)
+    assert found == [{"t": 1060, "e": "speed", "p": "gi3", "o": 1000, "v": 100, "a": "office-ap"}]
+    log.observe(ports(gi3=(False, 0)), 1120)
+    log.observe(ports(gi3=(True, 1000)), 1180)
+    snap = log.snapshot(1200)
+    assert [c["e"] for c in snap] == ["up", "down", "speed"]
+    assert snap[0]["v"] == 1000 and snap[1]["o"] == 100
+
+
+def test_changes_group_member_and_trunk():
+    log = changes.ChangeLog()
+    log.observe(ports(), 1000)
+    found = log.observe(ports(gi2=(False, 0), Trk1=(True, 1000)), 1060)
+    assert found == [{"t": 1060, "e": "down", "p": "gi2", "o": 1000, "lag": "Trk1", "lo": 2000, "lv": 1000}]
+
+
+def test_changes_trunk_alone_and_virtual_ports_ignored():
+    log = changes.ChangeLog()
+    log.observe(ports(), 1000)
+    found = log.observe(ports(Trk1=(True, 1000), vlan1=(False, 0)), 1060)
+    assert found == [{"t": 1060, "e": "speed", "p": "Trk1", "o": 2000, "v": 1000}]
+
+
+def test_changes_outage_resets_baseline():
+    log = changes.ChangeLog()
+    log.observe(ports(), 1000)
+    log.reset_baseline()
+    # after a reboot some ports are still coming up: no event per port
+    assert log.observe(ports(gi1=(False, 0), gi3=(False, 0)), 1300) == []
+    assert log.observe(ports(gi3=(False, 0)), 1360)[0]["e"] == "up"
+
+
+def test_changes_bounded_window_and_new_devices():
+    log = changes.ChangeLog()
+    log.observe(ports(), 0)
+    for i in range(1, 140):
+        log.observe(ports(gi3=(i % 2 == 0, 1000)), i * 60)
+    assert len(log.items) == changes.MAX_CHANGES
+    assert len(log.snapshot(140 * 60)) == changes.MAX_SHOWN
+    log.new_device(140 * 60, "gi5", "02:00:00:00:00:01", "printer", "192.0.2.9")
+    assert log.snapshot(140 * 60)[0] == {"t": 8400, "e": "new", "p": "gi5", "m": "02:00:00:00:00:01", "n": "printer", "ip": "192.0.2.9"}
+    # older than 24 h drops out
+    assert log.snapshot(140 * 60 + 25 * 3600) == []
+
+
+def test_changes_restore_drops_junk():
+    log = changes.ChangeLog()
+    log.restore(
+        [
+            {"t": 900, "e": "down", "p": "gi1", "o": 1000},
+            {"t": "x", "e": "down", "p": "gi1"},
+            {"t": 950, "e": "boom", "p": "gi1"},
+            {"t": 960, "e": "up"},
+            "junk",
+            {"t": 970, "e": "up", "p": "gi1", "v": "fast", "<b>": 1},
+        ],
+        1000,
+    )
+    assert log.items == [{"t": 900, "e": "down", "p": "gi1", "o": 1000}, {"t": 970, "e": "up", "p": "gi1"}]
+    log.restore(None, 1000)
+    assert len(log.items) == 2

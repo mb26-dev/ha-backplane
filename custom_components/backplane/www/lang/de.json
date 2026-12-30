@@ -191,5 +191,25 @@
   "map.side.out_at": "Aus bei {name}",
   "map.side.errors": "Fehler",
   "map.side.state": "Zustand",
-  "map.side.traffic_session": "Traffic · diese Sitzung"
+  "map.side.traffic_session": "Traffic · diese Sitzung",
+
+  "map.side.changes": "Änderungen · 24 h",
+  "map.side.no_changes": "Keine Änderungen in den letzten 24 h.",
+  "map.side.more_changes": "Alle zeigen ({count})",
+  "map.side.fewer_changes": "Weniger zeigen",
+  "map.chg.down": "{port} ist down",
+  "map.chg.up": "{port} ist wieder up mit {speed}",
+  "map.chg.speed": "{port} jetzt {new}, vorher {old}",
+  "map.chg.lag": "{lag} {old} → {new}",
+  "map.chg.new": "Neues Gerät an {port}: {name}",
+  "map.chg.new_hidden": "Neues Gerät an {port}",
+  "map.chg.offline": "{time} offline",
+  "map.chg.offline_now": "Offline gegangen",
+  "map.chg.path": "Pfad {time} unterbrochen",
+  "map.tool.vlan": "VLAN",
+  "map.vlan.all": "Alle VLANs",
+  "map.legend.vlan_untagged": "ungetaggt (PVID)",
+  "map.legend.vlan_tagged": "nur getaggt",
+  "map.legend.vlan_several": "Streifen = mehrere VLANs",
+  "map.legend.vlan_none": "keine VLAN-Daten"
 }

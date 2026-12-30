@@ -19,7 +19,11 @@
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/network-map.jpg" alt="Network map: two sites, LLDP links coloured by load, a trunk, an offline switch and endpoint bubbles" width="900">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/network-map.jpg" alt="Network map: three sites, LLDP links coloured by load, a trunk, an offline switch, endpoint bubbles and the changes of the last 24 hours" width="900">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/images/network-map-vlan.jpg" alt="Network map with the VLAN overlay, filtered to one VLAN" width="900">
 </p>
 
 <p align="center">
@@ -183,7 +187,7 @@ Options: polling interval (default 30 s, 10-600 s), port events on/off, new devi
 
 | Entity | Description |
 |---|---|
-| `sensor.<switch>_backplane` | Ports up; attributes carry the full port map for the card (not stored in the recorder) |
+| `sensor.<switch>_backplane` | Ports up; attributes carry the full port map for the card and `changes`, the recent changes for the network map (not stored in the recorder) |
 | `sensor.<switch>_traffic_in` / `_traffic_out` | Total switched traffic in Mbit/s |
 | `sensor.<switch>_ports_up` | Ports with link |
 | `sensor.<switch>_cpu` | CPU load (HP/Aruba) |
@@ -299,7 +303,9 @@ entities:
 - **Links**: colour by load (green below 30 %, yellow 30 to 70 %, red above 70 %), thickness by link speed, moving dots in the direction of the busier way, faster with more traffic. Trunks are one double line with a badge such as `Trk1 · 2×1G`.
 - **Offline**: the device stays where it was, the link turns red and dashed with a broken-chain marker and the time it has been down. A blue dot on a node means the network path to it dropped in the last 24 h while the device kept running.
 - **Endpoints**: one `+N` bubble per device for everything seen in its MAC table; tap it for the list per port.
-- **Details**: tap a node for model, health, uptime, ports and outages; tap a link for both port sides, speed, load, traffic, errors and a traffic sparkline.
+- **Details**: tap a node for model, health, uptime, ports, outages and its recent changes; tap a link for both port sides, speed, load, traffic, errors and a traffic sparkline.
+- **VLAN overlay**: the **VLAN** button in the toolbar colours every link by the VLANs on its ports (PVID untagged as a solid line, tagged-only VLANs dashed, several VLANs as stripes) and the link label lists them. Tap a VLAN in the row above the map to show only that VLAN: other links and devices fade out. VLAN names come from the switches (Q-BRIDGE-MIB). The button only shows up when a switch reports VLANs.
+- **Changes · 24 h**: the details panel lists what changed in the last 24 hours, newest first: ports going down or up, a new link speed (with the trunk speed when a member changed, e.g. `1 went down · Trk1 2 Gbit → 1 Gbit`), new devices in the MAC table, outages and path drops. Tap an entry to jump to the link, the endpoint bubble or the device.
 - **Zoom and drag**: scroll or pinch to zoom, drag the background to pan, drag a node to pin it (kept in this browser), **Fit** and **Reset layout** in the toolbar.
 - **Export** as PNG or SVG. **Hide names** swaps device and site names for neutral ones (gw-01, sw-01, Site A) and hides addresses, handy for sharing a screenshot.
 
