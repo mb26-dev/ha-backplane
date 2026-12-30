@@ -2,7 +2,7 @@
  * Backplane card - live switch front panel for Home Assistant.
  * Served by the Backplane integration (custom_components/backplane).
  */
-const BP_VERSION = "0.10.4";
+const BP_VERSION = "0.10.5";
 const BP_URL_BASE = "/backplane_static";
 
 // Default English strings (kept in sync with www/lang/en.json).

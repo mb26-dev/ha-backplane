@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Default-41BDF5.svg" alt="HACS Default"></a>
-  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.10.4"></a>
+  <a href="https://github.com/mb26-dev/ha-backplane/releases"><img src="https://raw.githubusercontent.com/mb26-dev/ha-backplane/main/.github/badge-release.svg" alt="Release v0.10.5"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5" alt="Home Assistant 2025.3+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License MIT"></a>
   <img src="https://img.shields.io/badge/SNMP-v2c%20%7C%20v3-ffd700" alt="SNMP v2c | v3">
@@ -366,6 +366,13 @@ entities:
 ```
 
 On phones the sites are stacked and the details panel moves below the map.
+
+<details>
+<summary>How the change list works</summary>
+
+Backplane compares two successful polls and notes what changed, so the time is when Backplane saw it (a link that flaps between two polls is not in the list, the flap counter in the health report still catches it). The first poll after a restart of Home Assistant is the baseline. When a switch does not answer, that is one outage entry instead of a down/up pair for every port: the first poll after it is a new baseline. Each device keeps its last 100 changes across restarts, the entity shows those of the last 24 h (at most 50) in the `changes` attribute. New devices are listed even when the `backplane_new_device` event is turned off. For automations use the [port events](#port-events) and [new device events](#new-devices).
+
+</details>
 
 ## Card
 
