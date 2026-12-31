@@ -319,6 +319,9 @@ class SnmpClient:
         self._addr: tuple | None = None
         # GETBULK support: None = unknown, True = seen working, False = agent ignores it
         self._bulk: bool | None = None
+        # GET with several OIDs: None = unknown, True = seen working, False = the
+        # agent only answers one OID per request (issue #26)
+        self._multi: bool | None = None
         if v3 is not None:
             from .usm import UsmSession
 
@@ -442,10 +445,38 @@ class SnmpClient:
         result: dict[Oid, Any] = {}
         for start in range(0, len(oid_list), self.max_varbinds):
             batch = oid_list[start : start + self.max_varbinds]
-            for oid, value in await self._request(PDU_GET, batch):
+            for oid, value in await self._get_batch(batch):
                 if not isinstance(value, NoValue):
                     result[oid] = value
         return result
+
+    async def _get_batch(self, batch: list[Oid]) -> list[tuple[Oid, Any]]:
+        """One GET, or one GET per OID for agents that drop multi-OID requests.
+
+        Some agents answer a walk and single-OID GETs but silently drop a GET
+        with several OIDs. If that never worked on this client, a timeout is
+        retried with the first OID alone; when that answers, the client stays
+        on one OID per request.
+        """
+        if len(batch) > 1 and self._multi is False:
+            return await self._get_each(batch)
+        try:
+            varbinds = await self._request(PDU_GET, batch)
+        except SnmpTimeout:
+            if len(batch) == 1 or self._multi:
+                raise
+            first = await self._request(PDU_GET, batch[:1])
+            self._multi = False
+            return first + await self._get_each(batch[1:])
+        if len(batch) > 1:
+            self._multi = True
+        return varbinds
+
+    async def _get_each(self, batch: list[Oid]) -> list[tuple[Oid, Any]]:
+        out: list[tuple[Oid, Any]] = []
+        for oid in batch:
+            out += await self._request(PDU_GET, [oid])
+        return out
 
     async def walk(self, base: Oid, max_repetitions: int = 10) -> dict[Oid, Any]:
         """Walk a subtree. Keys are the index suffix below ``base``.
