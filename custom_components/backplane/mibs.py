@@ -15,6 +15,8 @@ from .const import (
     LLDP_CAP_ROUTER,
     LLDP_CAP_TELEPHONE,
     LLDP_CAP_WLAN_AP,
+    MAX_EDGE_MACS,
+    MAX_MACS_PER_PORT,
     MIKROTIK_OPTICAL,
     XCVR_NO_LIGHT,
 )
@@ -493,3 +495,16 @@ def dsa_conduits(names: dict[int, str], macs: dict[int, Any]) -> set[int]:
     if shared:
         return shared
     return {min(eths, key=lambda i: eths[i])}
+
+
+def mac_limit(kind: str, lag_member: bool, switch_neighbour: bool) -> int:
+    """How many MAC addresses a port may carry and still list its devices.
+
+    Access ports (ethernet, not in a trunk, no switch seen over LLDP/CDP) list
+    up to MAX_EDGE_MACS devices, e.g. a VM host or an AP without LLDP (issue
+    #24). Everything else keeps MAX_MACS_PER_PORT, which is also the limit for
+    the new-device event, so uplinks without LLDP stay quiet.
+    """
+    if kind == "eth" and not lag_member and not switch_neighbour:
+        return MAX_EDGE_MACS
+    return MAX_MACS_PER_PORT

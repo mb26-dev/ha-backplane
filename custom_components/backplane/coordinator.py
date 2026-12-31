@@ -138,6 +138,7 @@ from .mibs import (
     fix_speed,
     lacp_members,
     lag_speed,
+    mac_limit,
     remember_lag_members,
     mikrotik_optics,
     parse_descr,
@@ -892,14 +893,14 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._known_seeded = True
         self._known_store.async_delay_save(self._known_data, 60)
 
-    def _resolve_macs(self, macs: list[str]) -> list[dict[str, Any]]:
+    def _resolve_macs(self, macs: list[str], limit: int = MAX_MACS_PER_PORT) -> list[dict[str, Any]]:
         """Attach HA device names and IPs to MAC addresses."""
         registry = dr.async_get(self.hass)
         arp_all: dict[str, str] = {}
         for table in self.hass.data.get(DOMAIN, {}).get("arp", {}).values():
             arp_all.update(table)
         result = []
-        for mac in macs[:MAX_MACS_PER_PORT]:
+        for mac in macs[:limit]:
             item: dict[str, Any] = {"m": mac}
             device = _device_for_mac(registry, mac)
             if device is not None:
@@ -1048,6 +1049,7 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         eth_count = 0
         poe_ports = 0
         day_in = day_out = 0
+        lag_member_ports = {m for members in info.lag_members.values() for m in members}
         for index in indexes:
             meta = info.ports[index]
             oper = values.get(IF_OPER_STATUS + (index,))
@@ -1119,8 +1121,13 @@ class BackplaneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             macs = self._fdb.get(index)
             if macs:
                 port["mac_n"] = len(macs)
-                if len(macs) <= MAX_MACS_PER_PORT:
-                    port["mac"] = self._resolve_macs(macs)
+                limit = mac_limit(
+                    meta["kind"],
+                    index in lag_member_ports,
+                    bool((info.neighbors.get(index) or {}).get("switch")),
+                )
+                if len(macs) <= limit:
+                    port["mac"] = self._resolve_macs(macs, limit)
             duplex = values.get(DOT3_DUPLEX + (index,))
             if duplex in (2, 3):
                 port["dup"] = "half" if duplex == 2 else "full"

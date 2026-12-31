@@ -170,6 +170,7 @@ const I18N_EN = {
   "map.side.count_on": "{count} on {owner}",
   "map.side.device_one": "{count} device",
   "map.side.device_many": "{count} devices",
+  "map.side.too_many": "{count} MAC addresses, too many to list",
   "map.side.uplink": "Uplink",
   "map.side.system": "System",
   "map.side.address": "Address",
@@ -2275,6 +2276,11 @@ const MAP_STYLE = `
   .clrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--_bp-a) 8%, transparent); }
   .clrow b { color: var(--_bp-a); font-weight: 600; }
   .clrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clx { cursor: pointer; }
+  .cldev { padding: 2px 0 6px 14px; font-size: 12px; }
+  .cldev .cli { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 1px 0; opacity: .85; }
+  .cldev .cli span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cldev .cli span:last-child { font-family: var(--code-font-family, monospace); font-size: 11px; opacity: .75; }
   .spk { width: 100%; height: 46px; display: block; margin-top: 6px; }
   .vbar { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px; }
   .vc { font: inherit; font-size: 11.5px; cursor: pointer; padding: 3px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; color: var(--primary-text-color, #eee); background: color-mix(in srgb, var(--primary-text-color, #eee) 4%, transparent); border: 1px solid color-mix(in srgb, var(--primary-text-color, #eee) 16%, transparent); }
@@ -2881,16 +2887,42 @@ class BackplaneMap extends HTMLElement {
       <div class="sec"><h5>${esc(this._t("map.side.how_found"))}</h5><p>${esc(this._t("map.side.how_found_body"))}</p></div>`;
   }
 
+  // devices behind one port of an endpoint bubble (name, IP, MAC or vendor);
+  // Hide names shows the vendor only
+  _clDevices(p, count) {
+    const list = Array.isArray(p.mac) ? p.mac : [];
+    if (!list.length) return `<div class="cldev muted">${esc(this._t("map.side.too_many", { count }))}</div>`;
+    return `<div class="cldev">${list
+      .map((m) => {
+        const mac = String(m.m || "");
+        const vendor = m.v && m.v !== "random / virtual" ? m.v : "";
+        if (this._hidden) return `<div class="cli"><span>${esc(vendor || this._t("map.side.device_one", { count: 1 }))}</span><span></span></div>`;
+        const name = m.n || (vendor ? `${vendor} · ${mac}` : mac);
+        return `<div class="cli"><span>${esc(name)}</span><span>${esc(m.ip || (m.n ? mac : ""))}</span></div>`;
+      })
+      .join("")}</div>`;
+  }
+
   _nodePanel(n) {
     const g = this._graph;
     const back = `<div class="close" data-act="clear" style="float:right">${esc(this._t("common.close"))} &times;</div>`;
     if (n.kind === "clients") {
       const owner = g.nodes.get(n.owner);
+      // issue #24: the count of every port so the rows add up to the bubble,
+      // tap a row to list its devices
+      const open = this._clOpen instanceof Set ? this._clOpen : new Set();
       const rows = n.rows
         .map((p) => {
+          const count = Math.max(0, Math.round(num(p.mac_n)));
           const names = (p.mac || []).map(macName).filter(Boolean);
           const label = this._hidden ? "" : p.a || names.slice(0, 2).join(", ");
-          return `<div class="clrow"><b>${esc(panelLabel(p))}</b><span>${esc(label || this._t(p.mac_n === 1 ? "map.side.device_one" : "map.side.device_many", { count: p.mac_n }))}</span><span>${esc(speedLabel(p.spd, this._hass))}</span></div>`;
+          const text = label
+            ? count > 1 ? `${label} · ${count}` : label
+            : this._t(count === 1 ? "map.side.device_one" : "map.side.device_many", { count });
+          const key = `${n.owner}|${p.n}`;
+          const isOpen = open.has(key);
+          const row = `<div class="clrow clx" data-clport="${esc(key)}" role="button" aria-expanded="${isOpen}"><b>${isOpen ? "▾" : "▸"} ${esc(panelLabel(p))}</b><span>${esc(text)}</span><span>${esc(speedLabel(p.spd, this._hass))}</span></div>`;
+          return isOpen ? row + this._clDevices(p, count) : row;
         })
         .join("");
       return `${back}<h5>${esc(this._t("map.side.endpoints"))}</h5><div class="big">${esc(this._t("map.side.count_on", { count: n.count, owner: this._label(owner) }))}</div>${rows}`;
@@ -3259,7 +3291,15 @@ class BackplaneMap extends HTMLElement {
 
   _onClick(ev) {
     const path = ev.composedPath();
-    const act = path.find((el) => el.dataset && (el.dataset.act || el.dataset.pickEdge || el.dataset.pickNode || el.dataset.vlan || el.dataset.more));
+    const act = path.find((el) => el.dataset && (el.dataset.act || el.dataset.pickEdge || el.dataset.pickNode || el.dataset.vlan || el.dataset.more || el.dataset.clport));
+    if (act && act.dataset.clport) {
+      if (!(this._clOpen instanceof Set)) this._clOpen = new Set();
+      const key = act.dataset.clport;
+      if (this._clOpen.has(key)) this._clOpen.delete(key);
+      else this._clOpen.add(key);
+      this._render();
+      return;
+    }
     if (act && act.dataset.more) {
       const event = new Event("hass-more-info", { bubbles: true, composed: true });
       event.detail = { entityId: act.dataset.more };

@@ -23,6 +23,9 @@ EVENT_NEW_DEVICE = "backplane_new_device"
 MAX_KNOWN_MACS = 4096
 FDB_INTERVAL = 120
 MAX_MACS_PER_PORT = 8
+# access ports behind a VM host or an AP without LLDP (issue #24): list up to
+# this many devices; the new-device event keeps the lower limit above
+MAX_EDGE_MACS = 32
 
 DEFAULT_PORT = 161
 DEFAULT_COMMUNITY = "public"

@@ -169,6 +169,7 @@
   "map.side.count_on": "{count} on {owner}",
   "map.side.device_one": "{count} device",
   "map.side.device_many": "{count} devices",
+  "map.side.too_many": "{count} MAC addresses, too many to list",
   "map.side.uplink": "Uplink",
   "map.side.system": "System",
   "map.side.address": "Address",

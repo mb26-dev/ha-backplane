@@ -22,6 +22,7 @@ const out = new Function("input", `${src}
   map._vlanSel = input.vlanSel == null ? null : input.vlanSel;
   map._now = input.now == null ? null : input.now;
   map._chgAll = !!input.chgAll;
+  map._clOpen = new Set(input.clOpen || []);
   const svg = map._svgContent(lay);
   const side = map._sidePanel();
   const legend = map._legend();
